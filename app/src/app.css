@@ -1,0 +1,174 @@
+/* Code's look: shadcn-svelte components (src/lib/components/ui) on the huko
+   palette. Lime is the accent, ink the text on it. Light and dark follow the
+   device setting. Headings Viga, everything else Geist (both OFL, self-hosted). */
+
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "shadcn-svelte/tailwind.css";
+
+@custom-variant dark (@media (prefers-color-scheme: dark));
+
+@font-face {
+	font-family: "Viga";
+	src: url("/fonts/Viga-Regular.woff2") format("woff2");
+	font-weight: 400;
+	font-display: swap;
+}
+
+@font-face {
+	font-family: "Geist";
+	src: url("/fonts/Geist-Variable.woff2") format("woff2");
+	font-weight: 100 900;
+	font-display: swap;
+}
+
+:root {
+	color-scheme: light dark;
+	--radius: 0.5rem;
+	--background: #fafaf7;
+	--foreground: #0e0f12;
+	--card: #ffffff;
+	--card-foreground: #0e0f12;
+	--popover: #ffffff;
+	--popover-foreground: #0e0f12;
+	--primary: #c6f432;
+	--primary-foreground: #0e0f12;
+	--secondary: #eff1ea;
+	--secondary-foreground: #0e0f12;
+	--muted: #f0f1ec;
+	--muted-foreground: #5a5e66;
+	--accent: #eff1ea;
+	--accent-foreground: #0e0f12;
+	--destructive: #c93535;
+	--border: #e3e5dd;
+	--input: #d9dcd2;
+	--ring: #8fb31a;
+	--link: #4a6600;
+	/* Data marks (bars): checked against each surface with the dataviz validator. */
+	--chart: #4a6600;
+	--good: #17804a;
+	--warn: #a86a00;
+	--sidebar: #f4f5f0;
+	--sidebar-foreground: #0e0f12;
+	--sidebar-primary: #c6f432;
+	--sidebar-primary-foreground: #0e0f12;
+	--sidebar-accent: #e8eadf;
+	--sidebar-accent-foreground: #0e0f12;
+	--sidebar-border: #e3e5dd;
+	--sidebar-ring: #8fb31a;
+}
+
+@media (prefers-color-scheme: dark) {
+	:root {
+		--background: #0e0f12;
+		--foreground: #eef0ea;
+		--card: #16181d;
+		--card-foreground: #eef0ea;
+		--popover: #16181d;
+		--popover-foreground: #eef0ea;
+		--primary: #c6f432;
+		--primary-foreground: #0e0f12;
+		--secondary: #1e2127;
+		--secondary-foreground: #eef0ea;
+		--muted: #1e2127;
+		--muted-foreground: #9a9fa8;
+		--accent: #1e2127;
+		--accent-foreground: #eef0ea;
+		--destructive: #ff6b6b;
+		--border: #2a2e35;
+		--input: #343841;
+		--ring: #c6f432;
+		--link: #c6f432;
+		--chart: #84a800;
+		--good: #5fd89a;
+		--warn: #e0a64a;
+		--sidebar: #121317;
+		--sidebar-foreground: #eef0ea;
+		--sidebar-primary: #c6f432;
+		--sidebar-primary-foreground: #0e0f12;
+		--sidebar-accent: #1e2127;
+		--sidebar-accent-foreground: #eef0ea;
+		--sidebar-border: #2a2e35;
+		--sidebar-ring: #c6f432;
+	}
+}
+
+@theme inline {
+	--font-sans: "Geist", system-ui, -apple-system, "Segoe UI", sans-serif;
+	--font-heading: "Viga", "Geist", system-ui, sans-serif;
+	--font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+	--radius-sm: calc(var(--radius) - 4px);
+	--radius-md: calc(var(--radius) - 2px);
+	--radius-lg: var(--radius);
+	--radius-xl: calc(var(--radius) + 4px);
+	--color-background: var(--background);
+	--color-foreground: var(--foreground);
+	--color-card: var(--card);
+	--color-card-foreground: var(--card-foreground);
+	--color-popover: var(--popover);
+	--color-popover-foreground: var(--popover-foreground);
+	--color-primary: var(--primary);
+	--color-primary-foreground: var(--primary-foreground);
+	--color-secondary: var(--secondary);
+	--color-secondary-foreground: var(--secondary-foreground);
+	--color-muted: var(--muted);
+	--color-muted-foreground: var(--muted-foreground);
+	--color-accent: var(--accent);
+	--color-accent-foreground: var(--accent-foreground);
+	--color-destructive: var(--destructive);
+	--color-border: var(--border);
+	--color-input: var(--input);
+	--color-ring: var(--ring);
+	--color-link: var(--link);
+	--color-chart: var(--chart);
+	--color-good: var(--good);
+	--color-warn: var(--warn);
+	--color-sidebar: var(--sidebar);
+	--color-sidebar-foreground: var(--sidebar-foreground);
+	--color-sidebar-primary: var(--sidebar-primary);
+	--color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+	--color-sidebar-accent: var(--sidebar-accent);
+	--color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+	--color-sidebar-border: var(--sidebar-border);
+	--color-sidebar-ring: var(--sidebar-ring);
+}
+
+@layer base {
+	* {
+		@apply border-border outline-ring/50;
+	}
+	body {
+		@apply bg-background text-foreground font-sans antialiased;
+	}
+	h1,
+	h2,
+	h3 {
+		font-family: var(--font-heading);
+		font-weight: 400;
+		font-synthesis: none;
+	}
+}
+
+/* Phones: no boxes inside boxes. A card becomes a plain section, divided
+   from the one before it by a line. */
+@media (width < 48rem) {
+	[data-slot="card"] {
+		--tw-ring-shadow: 0 0 #0000;
+		background: transparent;
+		border-radius: 0;
+		padding-block: 0;
+		overflow: visible;
+	}
+	[data-slot="card"] + [data-slot="card"] {
+		border-top-width: 1px;
+		padding-top: 1.5rem;
+	}
+	[data-slot="card"] > [data-slot^="card-"] {
+		padding-inline: 0;
+	}
+	[data-slot="card-footer"] {
+		background: transparent;
+		border-top-width: 0;
+		padding-block: 0;
+	}
+}

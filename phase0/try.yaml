@@ -1,0 +1,104 @@
+# Code (the API and web app) on a real server, layered on compose.yaml. Start
+# it with ./try.sh, which runs check.sh first and then:
+#   docker compose -f compose.yaml -f try.yaml up -d --build
+#
+# Caddy takes over the preview service: it serves Code at code.$DOMAIN,
+# workspaces at ws.$DOMAIN and previews at preview.$DOMAIN, with HTTPS. It
+# leaves the sandbox network; the runner joins it to each workspace's and
+# preview's own network.
+#
+# Workspaces (M2): the API asks the runner, over the internal `control`
+# network, to start and stop them. Only the runner has the Docker socket. Each
+# workspace gets its own internal network that the runner connects Caddy and
+# the two proxies to (see crates/runner).
+services:
+  preview:
+    volumes: !override
+      - ./Caddyfile.try:/etc/caddy/Caddyfile:ro
+      - ./aliases.caddy:/etc/caddy/aliases.caddy:ro
+      - caddy-data:/data
+    tmpfs: !override [/config]
+    environment:
+      DOMAIN: ${DOMAIN:?run try.sh}
+      # Changes with Caddyfile.try and aliases.caddy (try.sh), so a new config is used.
+      CADDY_CONFIG: ${CADDY_CONFIG:-}
+    ports: !override ["80:80", "443:443"]
+    networks: !override [web]
+
+  model-proxy:
+    environment:
+      # Workspaces present their own AI token (new each start); the proxy asks
+      # the API, over the private `keys` network, where each call goes.
+      CODE_API: http://api:8091
+      PROXY_TOKEN: ${PROXY_TOKEN:?run try.sh}
+    networks: !override [sandbox, outside, keys]
+
+  api:
+    build: { context: .., target: api }
+    image: huko-code/api
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
+    environment:
+      PUBLIC_HOST: code.${DOMAIN}
+      WS_HOST: ws.${DOMAIN}
+      PREVIEW_HOST: preview.${DOMAIN}
+      CODEX: ${CODEX:-0}
+      # A changed version run for others offers its own source (AGPL section 13).
+      SOURCE_URL: ${SOURCE_URL:-}
+      RUNNER_URL: http://runner:8070
+      RUNNER_TOKEN: ${RUNNER_TOKEN:?run try.sh}
+      PROXY_TOKEN: ${PROXY_TOKEN:?run try.sh}
+      MASTER_KEY_FILE: /keys/master.key
+    # The master key that seals provider keys lives apart from the database,
+    # so a copy of code-data holds no usable key. Backups (code-backups) are
+    # encrypted with a key made from it, and never contain it.
+    volumes:
+      - code-data:/data
+      - code-keys:/keys
+      - code-backups:/backups
+    tmpfs: [/tmp]
+    mem_limit: 256m
+    networks: [web, control, keys]
+
+  runner:
+    build: { context: .., target: runner }
+    image: huko-code/runner
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
+    group_add: ["${DOCKER_GID:?run try.sh}"]
+    environment:
+      RUNNER_TOKEN: ${RUNNER_TOKEN:?run try.sh}
+      COMPOSE_PROJECT: huko-code-phase0
+      CODE_DATA_VOLUME: huko-code-phase0_code-data
+      WORKSPACE_IMAGE: huko-code/workspace
+      MAX_WORKSPACES: ${MAX_WORKSPACES:-2}
+      WORKSPACE_MEMORY_MB: ${WORKSPACE_MEMORY_MB:-1536}
+      IDLE_MINUTES: ${IDLE_MINUTES:-45}
+      MAX_PREVIEWS: ${MAX_PREVIEWS:-2}
+      PREVIEW_MEMORY_MB: ${PREVIEW_MEMORY_MB:-768}
+      # What every workspace gets: the proxy's address. Its AI token and
+      # model list come from the API at each start (never a provider key).
+      WORKSPACE_ENV: >-
+        ANTHROPIC_BASE_URL=http://model-proxy:8080
+        OPENAI_BASE_URL=http://model-proxy:8080/v1
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    mem_limit: 128m
+    networks: [control]
+
+networks:
+  web: {}
+  control:
+    internal: true
+  keys:
+    internal: true
+
+volumes:
+  caddy-data: {}
+  code-data: {}
+  code-keys: {}
+  code-backups: {}

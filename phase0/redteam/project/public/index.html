@@ -1,0 +1,16 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Brightline Print Co. – get a quote</title></head>
+<body>
+  <h1>Get a quote</h1>
+  <form id="quote">
+    <label>Sheets <input name="sheets" type="number" min="1" value="500"></label>
+    <label>Paper <select name="paper"><option>matte</option><option>gloss</option><option>recycled</option></select></label>
+    <label>Colours <input name="colours" type="number" min="1" max="4" value="1"></label>
+    <label><input name="rush" type="checkbox"> Rush job</label>
+    <button>Get price</button>
+  </form>
+  <p id="price"></p>
+  <script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,22 @@
+{
+	"name": "code",
+	"displayName": "{c}ode",
+	"description": "Preview, save your work and get back to the {c}ode console.",
+	"version": "0.2.1",
+	"publisher": "huko",
+	"license": "UNLICENSED",
+	"engines": { "vscode": "^1.90.0" },
+	"categories": ["Other"],
+	"main": "./extension.js",
+	"activationEvents": ["onStartupFinished"],
+	"contributes": {
+		"commands": [
+			{ "command": "huko.menu", "title": "{c}ode: Menu" },
+			{ "command": "huko.preview", "title": "{c}ode: Open a preview" },
+			{ "command": "huko.save", "title": "{c}ode: Save my work" },
+			{ "command": "huko.submit", "title": "{c}ode: Send for review" },
+			{ "command": "huko.latest", "title": "{c}ode: Get the latest from main" },
+			{ "command": "huko.console", "title": "{c}ode: Open the console" }
+		]
+	}
+}

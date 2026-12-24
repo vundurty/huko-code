@@ -1,0 +1,8 @@
+[workspace]
+resolver = "2"
+members = ["crates/model-proxy", "crates/pkg-proxy", "crates/reply-filter", "crates/api", "crates/runner"]
+
+[workspace.package]
+edition = "2024"
+license = "AGPL-3.0-only"
+publish = false

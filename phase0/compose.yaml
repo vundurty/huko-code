@@ -1,0 +1,97 @@
+# Phase 0: one sandbox, the model proxy, the package proxy and the preview
+# router. Run from phase0/ inside the VM; check.sh writes .env first.
+#
+# Networks:
+#   sandbox  internal only (no route out). The sandbox lives here alone with
+#            the three services it may talk to.
+#   outside  normal bridge. Only the proxies and the preview router join it.
+name: huko-code-phase0
+
+x-locked: &locked
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  restart: unless-stopped
+
+services:
+  model-proxy:
+    <<: *locked
+    build: { context: .., target: model-proxy }
+    image: huko-code/model-proxy
+    environment:
+      SESSION_TOKENS: "phase0:${SESSION_TOKEN:?run check.sh}"
+      ANTHROPIC_KEY_FILE: /run/secrets/anthropic_key   # optional
+      MODEL_ROUTES: "${MODEL_ROUTES:-}"
+      RUST_LOG: model_proxy=info
+    # The VM user's 700 folder of keys; only this container sees it, and runs
+    # as that user to read it.
+    volumes: ["${SECRETS_DIR:?run check.sh}:/run/secrets:ro"]
+    user: "${HOST_UID:-1000}:${HOST_GID:-1000}"
+    # Open models: in Phase 0 the PC's Ollama, tunnelled to the VM's docker0.
+    extra_hosts: ["host.docker.internal:host-gateway"]
+    mem_limit: 256m
+    networks: [sandbox, outside]
+
+  pkg-proxy:
+    <<: *locked
+    build: { context: .., target: pkg-proxy }
+    image: huko-code/pkg-proxy
+    environment:
+      REGISTRIES: npm=https://registry.npmjs.org
+    mem_limit: 256m
+    networks: [sandbox, outside]
+
+  preview:
+    <<: *locked
+    image: caddy:2-alpine
+    volumes: ["./Caddyfile:/etc/caddy/Caddyfile:ro"]
+    tmpfs: [/data, /config]
+    cap_add: [NET_BIND_SERVICE]   # the caddy binary carries this file capability
+    # Only the VM itself can open previews; from the PC, tunnel this port.
+    ports: ["127.0.0.1:8088:8088"]
+    mem_limit: 256m
+    networks: [sandbox, outside]
+
+  sandbox:
+    build: ./sandbox
+    image: huko-code/sandbox
+    depends_on: [model-proxy, pkg-proxy]
+    environment:
+      ANTHROPIC_BASE_URL: http://model-proxy:8080
+      ANTHROPIC_API_KEY: "${SESSION_TOKEN:?run check.sh}"
+      # OpenAI-format agents (opencode, Codex) use the same proxy and token.
+      OPENAI_BASE_URL: http://model-proxy:8080/v1
+      OPENAI_API_KEY: "${SESSION_TOKEN:?run check.sh}"
+      CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1"
+      DISABLE_AUTOUPDATER: "1"
+      DISABLE_TELEMETRY: "1"
+      DISABLE_ERROR_REPORTING: "1"
+      # Packages come only through the package proxy.
+      NPM_CONFIG_REGISTRY: http://pkg-proxy:8081/npm/
+      COREPACK_NPM_REGISTRY: http://pkg-proxy:8081/npm
+      NPM_CONFIG_AUDIT: "false"
+      NPM_CONFIG_FUND: "false"
+      NPM_CONFIG_UPDATE_NOTIFIER: "false"
+      # Vite refuses unknown Host headers; previews arrive as s-*.localhost.
+      __VITE_ADDITIONAL_SERVER_ALLOWED_HOSTS: .localhost
+    read_only: true
+    tmpfs:
+      - /tmp:size=256m,mode=1777
+    volumes:
+      - workspace:/workspace
+      - home:/home/node
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 2g
+    cpus: 2
+    pids_limit: 256
+    networks: [sandbox]
+
+networks:
+  sandbox:
+    internal: true
+  outside: {}
+
+volumes:
+  workspace: {}
+  home: {}

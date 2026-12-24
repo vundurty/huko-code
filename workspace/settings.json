@@ -1,0 +1,17 @@
+{
+	"workbench.colorTheme": "Default Dark Modern",
+	"workbench.startupEditor": "none",
+	"workbench.secondarySideBar.defaultVisibility": "hidden",
+	"telemetry.telemetryLevel": "off",
+	"update.mode": "none",
+	"extensions.autoUpdate": false,
+	"extensions.autoCheckUpdates": false,
+	"extensions.ignoreRecommendations": true,
+	"chat.disableAIFeatures": true,
+	"security.workspace.trust.enabled": false,
+	"git.autofetch": false,
+	"git.confirmSync": false,
+	"terminal.integrated.defaultProfile.linux": "bash",
+	"editor.fontSize": 14,
+	"files.autoSave": "afterDelay"
+}

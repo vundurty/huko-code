@@ -1,0 +1,21 @@
+# Phase 0 preview router. Phase 1 adds and removes sites through code, one per
+# session, on *.dev.<domain> with HTTPS.
+{
+	admin off
+	auto_https off
+}
+
+# What chat-only members get: the production build. Source maps are blocked
+# even if the build made them.
+http://s-demo.localhost:8088 {
+	@maps path *.map
+	respond @maps 404
+	header -SourceMap
+	header -X-SourceMap
+	reverse_proxy sandbox:4173
+}
+
+# Owner and developers only: the live dev server, which serves source as-is.
+http://s-demo-dev.localhost:8088 {
+	reverse_proxy sandbox:5173
+}

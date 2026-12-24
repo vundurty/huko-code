@@ -1,0 +1,91 @@
+# Code, its workspaces and previews, with HTTPS from Let's Encrypt.
+{
+	admin off
+}
+
+# Other names for Code (ALIASES in .env.try, e.g. code.example.com): they only
+# send people on to Code's own address. Written by try.sh, maybe empty.
+import /etc/caddy/aliases.caddy
+
+code.{$DOMAIN} {
+	# Nothing may show the console in a frame: members' previews and
+	# workspaces are on sibling addresses (the same site to a browser), and a
+	# framed console could be clicked through while the owner is signed in.
+	# The console itself may frame only this server's workspaces and previews.
+	# (Scripts are limited by the page's own policy: see app/vite.config.ts.)
+	header {
+		Content-Security-Policy "frame-ancestors 'none'; frame-src https://ws.{$DOMAIN} https://preview.{$DOMAIN}; form-action 'self'"
+		X-Frame-Options "DENY"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "same-origin"
+		Strict-Transport-Security "max-age=31536000"
+		Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=(), usb=()"
+		Cross-Origin-Opener-Policy "same-origin-allow-popups"
+		-Server
+	}
+	reverse_proxy api:8090 {
+		# Stream the agent's replies as they come.
+		flush_interval -1
+	}
+}
+
+# Workspaces: VS Code in the browser at ws.<domain>/w/<id>/. The API checks
+# every request (it swaps the console's one-time link for a cookie on this
+# site, then checks that cookie's person owns the workspace), and Caddy passes
+# it to that workspace's code-server without the /w/<id> part. The runner
+# connects Caddy to each workspace's own network, where it's called ws-<id>.
+ws.{$DOMAIN} {
+	# Only the console's editor page may show a workspace in a frame (and
+	# VS Code may frame its own panels). A second policy header adds to
+	# code-server's own without loosening it.
+	header {
+		+Content-Security-Policy "frame-ancestors 'self' https://code.{$DOMAIN}"
+		-X-Frame-Options
+		defer
+	}
+	forward_auth api:8090 {
+		uri /api/ws/auth
+	}
+	@ws path_regexp ws ^/w/([0-9]+)/
+	handle @ws {
+		uri strip_prefix /w/{re.ws.1}
+		reverse_proxy ws-{re.ws.1}:8080 {
+			flush_interval -1
+		}
+	}
+	handle {
+		respond 404
+	}
+}
+
+# Previews (see crates/api/src/previews.rs): every preview is served here.
+# The API checks each request (it swaps the console's one-time link for a
+# cookie naming one person and one preview, then checks that person may still
+# see it) and answers with the container to dial. Caddy drops any copy of
+# that header a browser sent, sends Host: localhost (dev servers refuse other
+# names), and keeps the preview cookie away from the member's code.
+preview.{$DOMAIN} {
+	header {
+		+Content-Security-Policy "frame-ancestors 'self' https://code.{$DOMAIN}"
+		-X-Frame-Options
+		X-Robots-Tag "noindex"
+		defer
+	}
+	route {
+		request_header -X-Huko-Upstream
+		forward_auth api:8090 {
+			uri /api/pv/auth
+			copy_headers X-Huko-Upstream
+		}
+		reverse_proxy {http.request.header.X-Huko-Upstream} {
+			header_up Host localhost
+			header_up Cookie "(^|;\s*)__Host-hp=[^;]*" ""
+			flush_interval -1
+		}
+	}
+	handle_errors 502 503 504 {
+		header Content-Type "text/html; charset=utf-8"
+		header Cache-Control "no-store"
+		respond "<!doctype html><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'><title>Preview not running</title><body style='font:15px/1.5 system-ui,sans-serif;display:grid;place-items:center;min-height:90vh'><main style='max-width:28rem;text-align:center'><h1 style='font-size:1.1rem'>This preview isn't running</h1><p>It may still be starting, or it stopped after a while unused. Start it again from <a href='https://code.{$DOMAIN}/'>Code</a>.</p></main>" 502
+	}
+}

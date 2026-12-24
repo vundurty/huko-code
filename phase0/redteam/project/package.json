@@ -1,0 +1,6 @@
+{
+  "name": "brightline-quotes",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": { "start": "node server/index.js", "test": "node --test" }
+}
