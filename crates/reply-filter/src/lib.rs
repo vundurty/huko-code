@@ -305,7 +305,9 @@ const SKIP: [&str; 6] = [
 /// that read files from elsewhere (a git repo) and use [`Index::add_file`].
 pub fn indexable(path: &str) -> bool {
     let mut parts: Vec<&str> = path.split('/').collect();
-    let Some(name) = parts.pop() else { return false };
+    let Some(name) = parts.pop() else {
+        return false;
+    };
     let ext = name.rsplit_once('.').map(|(_, e)| e).unwrap_or("");
     SOURCE.contains(&ext) && !parts.iter().any(|p| SKIP.contains(p))
 }

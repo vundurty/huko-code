@@ -160,7 +160,9 @@ fn me_json(me: &Me) -> Value {
 pub async fn state(State(app): State<Shared>, headers: HeaderMap) -> Json<Value> {
     let setup = app.setup_needed();
     let me = me_from(&app, &headers);
-    Json(json!({ "setup": setup, "me": me.as_ref().map(me_json), "source": source(), "version": env!("CARGO_PKG_VERSION") }))
+    Json(
+        json!({ "setup": setup, "me": me.as_ref().map(me_json), "source": source(), "version": env!("CARGO_PKG_VERSION") }),
+    )
 }
 
 /// Where this version's source is (AGPL section 13 asks a changed version

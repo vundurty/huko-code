@@ -221,7 +221,14 @@ pub async fn send(
 
 /// Sends the work in my workspace (the editor's checkout, or one chat's
 /// worktree) for review, or updates the open review it sent before.
-pub async fn send_work(app: &Shared, me: &Me, ws: i64, chat: Option<i64>, title: &str, body: &str) -> Res {
+pub async fn send_work(
+    app: &Shared,
+    me: &Me,
+    ws: i64,
+    chat: Option<i64>,
+    title: &str,
+    body: &str,
+) -> Res {
     let title = clean_title(title)?;
     let body = clean_text(body)?;
     let runner = crate::workspaces::runner(app)?;
@@ -276,7 +283,10 @@ pub async fn send_work(app: &Shared, me: &Me, ws: i64, chat: Option<i64>, title:
         if let Some((_, old)) = &open
             && same_work(app, project_id, old, &real).await
         {
-            return Err(err(StatusCode::CONFLICT, "Nothing new since you last sent it."));
+            return Err(err(
+                StatusCode::CONFLICT,
+                "Nothing new since you last sent it.",
+            ));
         }
         real
     } else {
@@ -361,7 +371,10 @@ pub async fn send_work(app: &Shared, me: &Me, ws: i64, chat: Option<i64>, title:
 async fn same_work(app: &crate::App, project: i64, a: &str, b: &str) -> bool {
     let g = &app.git;
     let (ta, tb) = (g.tree_of(project, a).await, g.tree_of(project, b).await);
-    let (pa, pb) = (g.rev(project, &format!("{a}^1")).await, g.rev(project, &format!("{b}^1")).await);
+    let (pa, pb) = (
+        g.rev(project, &format!("{a}^1")).await,
+        g.rev(project, &format!("{b}^1")).await,
+    );
     ta.is_some() && ta == tb && pa == pb
 }
 
@@ -484,7 +497,10 @@ async fn start_of(app: &crate::App, r: &Review) -> Option<String> {
     if r.state == "merged"
         && let Some(m) = r.merge_sha.as_deref().filter(|m| valid_sha(m))
     {
-        return app.git.merge_base(r.project_id, &format!("{m}^1"), &r.head).await;
+        return app
+            .git
+            .merge_base(r.project_id, &format!("{m}^1"), &r.head)
+            .await;
     }
     app.git
         .merge_base(r.project_id, &format!("refs/heads/{}", r.base), &r.head)
@@ -1076,8 +1092,22 @@ mod tests {
         assert_eq!(rights(&db, 2, false, 1), all);
         // Developers see only some folders by default: they send from their
         // view and see their own reviews, nobody else's.
-        assert_eq!(rights(&db, 3, false, 1), Rights { view: false, send: true, merge: false });
-        assert_eq!(rights(&db, 4, false, 1), Rights { view: false, send: true, merge: false });
+        assert_eq!(
+            rights(&db, 3, false, 1),
+            Rights {
+                view: false,
+                send: true,
+                merge: false
+            }
+        );
+        assert_eq!(
+            rights(&db, 4, false, 1),
+            Rights {
+                view: false,
+                send: true,
+                merge: false
+            }
+        );
         assert_eq!(rights(&db, 5, false, 1), Rights::default());
         assert!(on_project(&db, 3, 1));
         assert!(!on_project(&db, 5, 1));
@@ -1087,7 +1117,13 @@ mod tests {
                (1, 1, 3, 'Dev', 'a', 'x', 'y', 0, 0), (2, 1, 4, 'Chat', 'b', 'x', 'y', 0, 0);",
         )
         .unwrap();
-        let me = |id: i64| crate::auth::Me { id, name: String::new(), username: String::new(), owner: false, two_step: false };
+        let me = |id: i64| crate::auth::Me {
+            id,
+            name: String::new(),
+            username: String::new(),
+            owner: false,
+            two_step: false,
+        };
         assert!(visible(&db, &me(3), 1).is_ok());
         assert!(visible(&db, &me(3), 2).is_err());
         assert!(visible(&db, &me(4), 2).is_err());

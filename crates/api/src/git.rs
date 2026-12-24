@@ -99,8 +99,16 @@ impl Git {
                         #[cfg(unix)]
                         {
                             use std::os::unix::fs::PermissionsExt;
-                            let mode = if f.file_name().to_string_lossy().ends_with(".pub") { 0o644 } else { 0o600 };
-                            tokio::fs::set_permissions(to.join(f.file_name()), std::fs::Permissions::from_mode(mode)).await?;
+                            let mode = if f.file_name().to_string_lossy().ends_with(".pub") {
+                                0o644
+                            } else {
+                                0o600
+                            };
+                            tokio::fs::set_permissions(
+                                to.join(f.file_name()),
+                                std::fs::Permissions::from_mode(mode),
+                            )
+                            .await?;
                         }
                     }
                 }
@@ -176,7 +184,11 @@ impl Git {
                         .map(str::to_string)
                 });
                 if c.default_branch.is_none() {
-                    let heads = self.git(key).args(["ls-remote", "--heads", &url]).output().await;
+                    let heads = self
+                        .git(key)
+                        .args(["ls-remote", "--heads", &url])
+                        .output()
+                        .await;
                     c.empty = heads.is_ok_and(|h| h.status.success() && h.stdout.is_empty());
                 }
             }
@@ -287,7 +299,12 @@ impl Git {
     /// chain kept in the bare repo. The next workspace starts a new one.
     pub async fn remove_view(&self, project: i64, user: i64) {
         let _ = tokio::fs::remove_dir_all(self.view_repo(project, user)).await;
-        let _ = output(self.local(project).args(["update-ref", "-d", &format!("refs/views/{user}")])).await;
+        let _ =
+            output(
+                self.local(project)
+                    .args(["update-ref", "-d", &format!("refs/views/{user}")]),
+            )
+            .await;
     }
 
     pub async fn rename_key(&self, from: &str, to: &str) -> std::io::Result<()> {
@@ -299,7 +316,9 @@ impl Git {
     /// Where a person's view of a project lives (M4): a repo of its own that
     /// holds only view commits, the one thing their workspace mounts.
     pub fn view_repo(&self, project: i64, user: i64) -> PathBuf {
-        self.data.join("views").join(format!("{project}-{user}.git"))
+        self.data
+            .join("views")
+            .join(format!("{project}-{user}.git"))
     }
 
     /// A view commit: `source`'s files, keeping only the paths `keep` allows,
@@ -312,28 +331,43 @@ impl Git {
         keep: impl Fn(&str) -> bool,
         message: &str,
     ) -> Result<String, String> {
-        let listing = output(self.local(id).args(["ls-tree", "-r", "-z", "--full-tree", source])).await?;
+        let listing = output(
+            self.local(id)
+                .args(["ls-tree", "-r", "-z", "--full-tree", source]),
+        )
+        .await?;
         // Entries are "<mode> <type> <sha>\t<path>"; update-index wants "<mode> <sha>\t<path>".
         let mut input = String::new();
         for e in listing.split('\0').filter(|e| !e.is_empty()) {
-            let Some((meta, path)) = e.split_once('\t') else { continue };
+            let Some((meta, path)) = e.split_once('\t') else {
+                continue;
+            };
             let mut m = meta.split(' ');
-            let (Some(mode), Some(_), Some(sha)) = (m.next(), m.next(), m.next()) else { continue };
+            let (Some(mode), Some(_), Some(sha)) = (m.next(), m.next(), m.next()) else {
+                continue;
+            };
             if keep(path) {
                 input.push_str(&format!("{mode} {sha}\t{path}\0"));
             }
         }
         let tmp = self.data.join("tmp");
-        tokio::fs::create_dir_all(&tmp).await.map_err(|e| e.to_string())?;
+        tokio::fs::create_dir_all(&tmp)
+            .await
+            .map_err(|e| e.to_string())?;
         let index = tmp.join(format!("{}.index", &crate::auth::random_token()[..16]));
         let r = async {
             let mut c = self.local(id);
-            c.env("GIT_INDEX_FILE", &index).args(["update-index", "-z", "--index-info"]);
+            c.env("GIT_INDEX_FILE", &index)
+                .args(["update-index", "-z", "--index-info"]);
             output_with(&mut c, input.as_bytes()).await?;
-            let tree = output(self.local(id).env("GIT_INDEX_FILE", &index).arg("write-tree"))
-                .await?
-                .trim()
-                .to_string();
+            let tree = output(
+                self.local(id)
+                    .env("GIT_INDEX_FILE", &index)
+                    .arg("write-tree"),
+            )
+            .await?
+            .trim()
+            .to_string();
             let mut c = self.local(id);
             c.args(["commit-tree", &tree, "-m", message])
                 .env("GIT_AUTHOR_NAME", "huko {c}ode")
@@ -344,7 +378,11 @@ impl Git {
                 c.args(["-p", p]);
             }
             let sha = output(&mut c).await?.trim().to_string();
-            if valid_sha(&sha) { Ok(sha) } else { Err("git didn't make the view.".to_string()) }
+            if valid_sha(&sha) {
+                Ok(sha)
+            } else {
+                Err("git didn't make the view.".to_string())
+            }
         }
         .await;
         let _ = tokio::fs::remove_file(&index).await;
@@ -353,9 +391,17 @@ impl Git {
 
     /// Puts a view commit into the person's view repo as `branch` (making the
     /// repo the first time). Only the objects that commit needs go across.
-    pub async fn push_view(&self, id: i64, view: &std::path::Path, sha: &str, branch: &str) -> Result<(), String> {
+    pub async fn push_view(
+        &self,
+        id: i64,
+        view: &std::path::Path,
+        sha: &str,
+        branch: &str,
+    ) -> Result<(), String> {
         if !view.join("HEAD").exists() {
-            tokio::fs::create_dir_all(view).await.map_err(|e| e.to_string())?;
+            tokio::fs::create_dir_all(view)
+                .await
+                .map_err(|e| e.to_string())?;
             output(
                 Command::new("git")
                     .args(["init", "--quiet", "--bare", "-b", branch])
@@ -376,14 +422,28 @@ impl Git {
     }
 
     pub async fn set_ref(&self, id: i64, name: &str, sha: &str) -> Result<(), String> {
-        output(self.local(id).args(["update-ref", name, sha])).await.map(|_| ())
+        output(self.local(id).args(["update-ref", name, sha]))
+            .await
+            .map(|_| ())
     }
 
     /// What changed from one commit to another, file by file, renames as a
     /// delete and an add.
-    pub async fn raw_changes(&self, id: i64, from: &str, to: &str) -> Result<Vec<RawChange>, String> {
+    pub async fn raw_changes(
+        &self,
+        id: i64,
+        from: &str,
+        to: &str,
+    ) -> Result<Vec<RawChange>, String> {
         let out = output(self.local(id).args([
-            "diff", "--raw", "-z", "--no-renames", "--no-abbrev", "--no-ext-diff", from, to,
+            "diff",
+            "--raw",
+            "-z",
+            "--no-renames",
+            "--no-abbrev",
+            "--no-ext-diff",
+            from,
+            to,
         ]))
         .await?;
         Ok(parse_raw(&out))
@@ -408,17 +468,29 @@ impl Git {
             }
         }
         let tmp = self.data.join("tmp");
-        tokio::fs::create_dir_all(&tmp).await.map_err(|e| e.to_string())?;
+        tokio::fs::create_dir_all(&tmp)
+            .await
+            .map_err(|e| e.to_string())?;
         let index = tmp.join(format!("{}.index", &crate::auth::random_token()[..16]));
         let r = async {
-            output(self.local(id).env("GIT_INDEX_FILE", &index).args(["read-tree", base])).await?;
+            output(
+                self.local(id)
+                    .env("GIT_INDEX_FILE", &index)
+                    .args(["read-tree", base]),
+            )
+            .await?;
             let mut c = self.local(id);
-            c.env("GIT_INDEX_FILE", &index).args(["update-index", "-z", "--index-info"]);
+            c.env("GIT_INDEX_FILE", &index)
+                .args(["update-index", "-z", "--index-info"]);
             output_with(&mut c, input.as_bytes()).await?;
-            let tree = output(self.local(id).env("GIT_INDEX_FILE", &index).arg("write-tree"))
-                .await?
-                .trim()
-                .to_string();
+            let tree = output(
+                self.local(id)
+                    .env("GIT_INDEX_FILE", &index)
+                    .arg("write-tree"),
+            )
+            .await?
+            .trim()
+            .to_string();
             let sha = output(
                 self.local(id)
                     .args(["commit-tree", &tree, "-p", base, "-m", message])
@@ -430,7 +502,11 @@ impl Git {
             .await?
             .trim()
             .to_string();
-            if valid_sha(&sha) { Ok(sha) } else { Err("git didn't make the commit.".to_string()) }
+            if valid_sha(&sha) {
+                Ok(sha)
+            } else {
+                Err("git didn't make the commit.".to_string())
+            }
         }
         .await;
         let _ = tokio::fs::remove_file(&index).await;
@@ -440,10 +516,20 @@ impl Git {
     /// The subjects of the commits in `from..to`, oldest first, merges left out.
     pub async fn subjects(&self, id: i64, from: &str, to: &str) -> Vec<String> {
         output(self.local(id).args([
-            "log", "--no-merges", "--reverse", "--max-count=50", "--format=%s", &format!("{from}..{to}"),
+            "log",
+            "--no-merges",
+            "--reverse",
+            "--max-count=50",
+            "--format=%s",
+            &format!("{from}..{to}"),
         ]))
         .await
-        .map(|o| o.lines().filter(|l| !l.trim().is_empty()).map(str::to_string).collect())
+        .map(|o| {
+            o.lines()
+                .filter(|l| !l.trim().is_empty())
+                .map(str::to_string)
+                .collect()
+        })
         .unwrap_or_default()
     }
 
@@ -464,22 +550,47 @@ impl Git {
 
     /// Every file path in a commit, in git's order.
     pub async fn paths(&self, id: i64, rev: &str) -> Result<Vec<String>, String> {
-        let out = output(self.local(id).args(["ls-tree", "-r", "-z", "--name-only", "--full-tree", rev])).await?;
-        Ok(out.split('\0').filter(|p| !p.is_empty()).map(str::to_string).collect())
+        let out =
+            output(
+                self.local(id)
+                    .args(["ls-tree", "-r", "-z", "--name-only", "--full-tree", rev]),
+            )
+            .await?;
+        Ok(out
+            .split('\0')
+            .filter(|p| !p.is_empty())
+            .map(str::to_string)
+            .collect())
     }
 
     /// The text of the files at `rev` that `keep` accepts, each under 1 MB
     /// and all together under `budget` bytes (the rest is left out). For the
     /// reply filter's index.
-    pub async fn text_files(&self, id: i64, rev: &str, keep: impl Fn(&str) -> bool, budget: usize) -> Result<Vec<(String, String)>, String> {
-        let list = output(self.local(id).args(["ls-tree", "-r", "-z", "-l", "--full-tree", rev])).await?;
+    pub async fn text_files(
+        &self,
+        id: i64,
+        rev: &str,
+        keep: impl Fn(&str) -> bool,
+        budget: usize,
+    ) -> Result<Vec<(String, String)>, String> {
+        let list = output(
+            self.local(id)
+                .args(["ls-tree", "-r", "-z", "-l", "--full-tree", rev]),
+        )
+        .await?;
         let mut want: Vec<(String, String)> = Vec::new();
         let mut total = 0usize;
         for entry in list.split('\0').filter(|e| !e.is_empty()) {
             // <mode> SP <type> SP <sha> SP+ <size> TAB <path>
-            let Some((meta, path)) = entry.split_once('\t') else { continue };
+            let Some((meta, path)) = entry.split_once('\t') else {
+                continue;
+            };
             let f: Vec<&str> = meta.split_whitespace().collect();
-            let (Some(&"blob"), Some(sha), Some(size)) = (f.get(1), f.get(2), f.get(3).and_then(|s| s.parse::<usize>().ok())) else {
+            let (Some(&"blob"), Some(sha), Some(size)) = (
+                f.get(1),
+                f.get(2),
+                f.get(3).and_then(|s| s.parse::<usize>().ok()),
+            ) else {
                 continue;
             };
             if size > 1 << 20 || total + size > budget || !keep(path) {
@@ -492,15 +603,27 @@ impl Git {
             return Ok(vec![]);
         }
         let input: String = want.iter().map(|(sha, _)| format!("{sha}\n")).collect();
-        let raw = output_bytes(self.local(id).args(["cat-file", "--batch"]), input.as_bytes()).await?;
+        let raw = output_bytes(
+            self.local(id).args(["cat-file", "--batch"]),
+            input.as_bytes(),
+        )
+        .await?;
         // <sha> SP blob SP <size> LF <content> LF, in the order asked.
         let mut out = Vec::new();
         let mut at = 0usize;
         for (_, path) in want {
-            let Some(nl) = raw[at..].iter().position(|&b| b == b'\n') else { break };
+            let Some(nl) = raw[at..].iter().position(|&b| b == b'\n') else {
+                break;
+            };
             let header = String::from_utf8_lossy(&raw[at..at + nl]).to_string();
             at += nl + 1;
-            let Some(size) = header.split(' ').nth(2).and_then(|s| s.parse::<usize>().ok()) else { break };
+            let Some(size) = header
+                .split(' ')
+                .nth(2)
+                .and_then(|s| s.parse::<usize>().ok())
+            else {
+                break;
+            };
             if at + size > raw.len() {
                 break;
             }
@@ -514,34 +637,60 @@ impl Git {
 
     /// The branches in the server's copy.
     pub async fn branches(&self, id: i64) -> Vec<String> {
-        output(self.local(id).args(["for-each-ref", "--format=%(refname:short)", "refs/heads"]))
-            .await
-            .map(|o| o.lines().map(str::to_string).collect())
-            .unwrap_or_default()
+        output(
+            self.local(id)
+                .args(["for-each-ref", "--format=%(refname:short)", "refs/heads"]),
+        )
+        .await
+        .map(|o| o.lines().map(str::to_string).collect())
+        .unwrap_or_default()
     }
 
     /// For a repository with no commits yet: a first commit holding a short
     /// README, pushed to GitHub as `branch`, so there's something to work on.
-    pub async fn first_commit(&self, id: i64, branch: &str, title: &str, name: &str, email: &str) -> Result<String, String> {
+    pub async fn first_commit(
+        &self,
+        id: i64,
+        branch: &str,
+        title: &str,
+        name: &str,
+        email: &str,
+    ) -> Result<String, String> {
         let tmp = self.data.join("tmp");
-        tokio::fs::create_dir_all(&tmp).await.map_err(|e| e.to_string())?;
+        tokio::fs::create_dir_all(&tmp)
+            .await
+            .map_err(|e| e.to_string())?;
         let stem = crate::auth::random_token()[..16].to_string();
-        let (readme, index) = (tmp.join(format!("{stem}.md")), tmp.join(format!("{stem}.index")));
+        let (readme, index) = (
+            tmp.join(format!("{stem}.md")),
+            tmp.join(format!("{stem}.index")),
+        );
         tokio::fs::write(&readme, format!("# {title}\n"))
             .await
             .map_err(|e| e.to_string())?;
         let r = async {
             let blob = output(self.local(id).args(["hash-object", "-w"]).arg(&readme)).await?;
-            output(
+            output(self.local(id).env("GIT_INDEX_FILE", &index).args([
+                "update-index",
+                "--add",
+                "--cacheinfo",
+                &format!("100644,{},README.md", blob.trim()),
+            ]))
+            .await?;
+            let tree = output(
                 self.local(id)
                     .env("GIT_INDEX_FILE", &index)
-                    .args(["update-index", "--add", "--cacheinfo", &format!("100644,{},README.md", blob.trim())]),
+                    .arg("write-tree"),
             )
             .await?;
-            let tree = output(self.local(id).env("GIT_INDEX_FILE", &index).arg("write-tree")).await?;
             let sha = output(
                 self.local(id)
-                    .args(["commit-tree", tree.trim(), "-m", "Start the project\n\nMade by huko {c}ode: the repository was empty."])
+                    .args([
+                        "commit-tree",
+                        tree.trim(),
+                        "-m",
+                        "Start the project\n\nMade by huko {c}ode: the repository was empty.",
+                    ])
                     .env("GIT_AUTHOR_NAME", name)
                     .env("GIT_AUTHOR_EMAIL", email)
                     .env("GIT_COMMITTER_NAME", name)
@@ -560,8 +709,17 @@ impl Git {
                 .args(["push", "--quiet", "origin"])
                 .arg(format!("{sha}:refs/heads/{branch}")))
             .await?;
-            output(self.local(id).args(["update-ref", &format!("refs/heads/{branch}"), &sha])).await?;
-            let _ = output(self.local(id).args(["symbolic-ref", "HEAD", &format!("refs/heads/{branch}")])).await;
+            output(
+                self.local(id)
+                    .args(["update-ref", &format!("refs/heads/{branch}"), &sha]),
+            )
+            .await?;
+            let _ = output(self.local(id).args([
+                "symbolic-ref",
+                "HEAD",
+                &format!("refs/heads/{branch}"),
+            ]))
+            .await;
             Ok(sha)
         }
         .await;
@@ -600,7 +758,11 @@ impl Git {
     /// The tree (all the files) of a commit.
     pub async fn tree_of(&self, id: i64, rev: &str) -> Option<String> {
         let out = output(self.local(id).args([
-            "rev-parse", "--verify", "--quiet", "--end-of-options", &format!("{rev}^{{tree}}"),
+            "rev-parse",
+            "--verify",
+            "--quiet",
+            "--end-of-options",
+            &format!("{rev}^{{tree}}"),
         ]))
         .await
         .ok()?;
@@ -627,7 +789,12 @@ impl Git {
 
     /// Like `take_bundle`, for a bundle whose work is at `head` (a preview
     /// snapshot carries `refs/huko/preview`).
-    pub async fn take_bundle_ref(&self, id: i64, bundle: &[u8], head: &str) -> Result<String, String> {
+    pub async fn take_bundle_ref(
+        &self,
+        id: i64,
+        bundle: &[u8],
+        head: &str,
+    ) -> Result<String, String> {
         let tmp = self.data.join("tmp");
         tokio::fs::create_dir_all(&tmp)
             .await
@@ -683,9 +850,12 @@ impl Git {
 
     /// Points `refs/reviews/<review>` at a commit.
     pub async fn set_review_ref(&self, id: i64, review: i64, sha: &str) -> Result<(), String> {
-        output(self.local(id).args(["update-ref", &format!("refs/reviews/{review}"), sha]))
-            .await
-            .map(|_| ())
+        output(
+            self.local(id)
+                .args(["update-ref", &format!("refs/reviews/{review}"), sha]),
+        )
+        .await
+        .map(|_| ())
     }
 
     /// Where a review's changes start: the last commit it shares with
@@ -824,7 +994,13 @@ impl Git {
 
     /// Merges `head` into the project's `branch` with a merge commit, pushes
     /// it to GitHub, and only then moves the server's copy of the branch.
-    pub async fn merge(&self, id: i64, branch: &str, head: &str, m: &MergeCommit) -> Result<String, MergeError> {
+    pub async fn merge(
+        &self,
+        id: i64,
+        branch: &str,
+        head: &str,
+        m: &MergeCommit,
+    ) -> Result<String, MergeError> {
         let other = |e: String| MergeError::Other(e);
         let base = self
             .rev(id, &format!("refs/heads/{branch}"))
@@ -838,11 +1014,20 @@ impl Git {
             Merge::Conflicts(files) => return Err(MergeError::Conflicts(files)),
         };
         let mut c = self.local(id);
-        c.args(["commit-tree", &tree, "-p", &base, "-p", head, "-m", &m.message])
-            .env("GIT_AUTHOR_NAME", &m.name)
-            .env("GIT_AUTHOR_EMAIL", &m.email)
-            .env("GIT_COMMITTER_NAME", &m.name)
-            .env("GIT_COMMITTER_EMAIL", &m.email);
+        c.args([
+            "commit-tree",
+            &tree,
+            "-p",
+            &base,
+            "-p",
+            head,
+            "-m",
+            &m.message,
+        ])
+        .env("GIT_AUTHOR_NAME", &m.name)
+        .env("GIT_AUTHOR_EMAIL", &m.email)
+        .env("GIT_COMMITTER_NAME", &m.name)
+        .env("GIT_COMMITTER_EMAIL", &m.email);
         let sha = output(&mut c).await.map_err(other)?.trim().to_string();
         if !valid_sha(&sha) {
             return Err(other("git didn't make the merge commit.".into()));
@@ -864,18 +1049,26 @@ impl Git {
             )
             .to_lowercase();
             return Err(
-                if text.contains("non-fast-forward") || text.contains("fetch first") || text.contains("[rejected]") {
+                if text.contains("non-fast-forward")
+                    || text.contains("fetch first")
+                    || text.contains("[rejected]")
+                {
                     MergeError::Moved
                 } else if text.contains("protected branch") || text.contains("gh006") {
-                    other(format!("GitHub refused: {branch} is a protected branch. Allow the deploy key to push to it, or merge on GitHub."))
+                    other(format!(
+                        "GitHub refused: {branch} is a protected branch. Allow the deploy key to push to it, or merge on GitHub."
+                    ))
                 } else {
                     other(explain(&text))
                 },
             );
         }
-        output(self.local(id).args(["update-ref", &format!("refs/heads/{branch}"), &sha, &base]))
-            .await
-            .map_err(other)?;
+        output(
+            self.local(id)
+                .args(["update-ref", &format!("refs/heads/{branch}"), &sha, &base]),
+        )
+        .await
+        .map_err(other)?;
         Ok(sha)
     }
 }
@@ -896,7 +1089,9 @@ fn parse_raw(out: &str) -> Vec<RawChange> {
     let mut v = Vec::new();
     let mut parts = out.split('\0');
     while let Some(meta) = parts.next() {
-        let Some(meta) = meta.strip_prefix(':') else { continue };
+        let Some(meta) = meta.strip_prefix(':') else {
+            continue;
+        };
         let Some(path) = parts.next() else { break };
         let f: Vec<&str> = meta.split(' ').collect();
         if f.len() < 5 {
@@ -1083,21 +1278,47 @@ mod tests {
         // A key already in the new place is kept as it is.
         let kept = root.join("keys").join("deploy").join("project-2");
         std::fs::create_dir_all(data.join("keys").join("project-2")).unwrap();
-        std::fs::write(data.join("keys").join("project-2").join("id_ed25519"), "OLD").unwrap();
+        std::fs::write(
+            data.join("keys").join("project-2").join("id_ed25519"),
+            "OLD",
+        )
+        .unwrap();
         std::fs::create_dir_all(&kept).unwrap();
         std::fs::write(kept.join("id_ed25519"), "NEW").unwrap();
 
-        let g = Git { data: data.clone(), keys: root.join("keys").join("deploy") };
+        let g = Git {
+            data: data.clone(),
+            keys: root.join("keys").join("deploy"),
+        };
         g.prepare().await.unwrap();
         let k = g.keys("project-1");
-        assert_eq!(std::fs::read_to_string(k.join("id_ed25519")).unwrap(), "PRIVATE");
-        assert_eq!(std::fs::read_to_string(k.join("id_ed25519.pub")).unwrap(), "PUBLIC");
-        assert_eq!(std::fs::metadata(k.join("id_ed25519")).unwrap().permissions().mode() & 0o777, 0o600);
-        assert_eq!(std::fs::read_to_string(g.keys("project-2").join("id_ed25519")).unwrap(), "NEW");
+        assert_eq!(
+            std::fs::read_to_string(k.join("id_ed25519")).unwrap(),
+            "PRIVATE"
+        );
+        assert_eq!(
+            std::fs::read_to_string(k.join("id_ed25519.pub")).unwrap(),
+            "PUBLIC"
+        );
+        assert_eq!(
+            std::fs::metadata(k.join("id_ed25519"))
+                .unwrap()
+                .permissions()
+                .mode()
+                & 0o777,
+            0o600
+        );
+        assert_eq!(
+            std::fs::read_to_string(g.keys("project-2").join("id_ed25519")).unwrap(),
+            "NEW"
+        );
         assert!(!data.join("keys").exists(), "the old folder is gone");
         // Again: nothing to move, nothing breaks.
         g.prepare().await.unwrap();
-        assert_eq!(std::fs::read_to_string(k.join("id_ed25519")).unwrap(), "PRIVATE");
+        assert_eq!(
+            std::fs::read_to_string(k.join("id_ed25519")).unwrap(),
+            "PRIVATE"
+        );
         let _ = std::fs::remove_dir_all(&root);
     }
 
@@ -1133,9 +1354,15 @@ mod tests {
         let out = "3\t1\tsrc/a.rs\0-\t-\tlogo.png\0\x30\t0\t\0old.txt\0new.txt\0";
         let f = parse_numstat(out);
         assert_eq!(f.len(), 3);
-        assert_eq!((f[0].path.as_str(), f[0].added, f[0].removed), ("src/a.rs", Some(3), Some(1)));
+        assert_eq!(
+            (f[0].path.as_str(), f[0].added, f[0].removed),
+            ("src/a.rs", Some(3), Some(1))
+        );
         assert_eq!((f[1].path.as_str(), f[1].added), ("logo.png", None));
-        assert_eq!((f[2].path.as_str(), f[2].from.as_deref(), f[2].added), ("new.txt", Some("old.txt"), Some(0)));
+        assert_eq!(
+            (f[2].path.as_str(), f[2].from.as_deref(), f[2].added),
+            ("new.txt", Some("old.txt"), Some(0))
+        );
     }
 
     fn sh(dir: &std::path::Path, cmd: &str) -> String {
@@ -1149,7 +1376,11 @@ mod tests {
             .env("GIT_COMMITTER_EMAIL", "t@t")
             .output()
             .unwrap();
-        assert!(o.status.success(), "{cmd}: {}", String::from_utf8_lossy(&o.stderr));
+        assert!(
+            o.status.success(),
+            "{cmd}: {}",
+            String::from_utf8_lossy(&o.stderr)
+        );
         String::from_utf8_lossy(&o.stdout).trim().to_string()
     }
 
@@ -1160,63 +1391,112 @@ mod tests {
         let root = std::env::temp_dir().join(format!("huko-git-{}", crate::auth::random_token()));
         std::fs::create_dir_all(&root).unwrap();
         let data = root.join("data");
-        let git = Git { data: data.clone(), keys: data.join("keys") };
+        let git = Git {
+            data: data.clone(),
+            keys: data.join("keys"),
+        };
         git.prepare().await.unwrap();
         // "GitHub", the server's copy of it, and a member's workspace.
-        sh(&root, "git init -q -b main up && cd up && echo one > a.txt && git add . && git commit -qm init");
+        sh(
+            &root,
+            "git init -q -b main up && cd up && echo one > a.txt && git add . && git commit -qm init",
+        );
         sh(&root, "git clone -q --bare up gh.git");
         sh(&root, "git clone -q --bare gh.git data/repos/1.git");
         sh(&root, "git clone -q data/repos/1.git ws");
         let ws = root.join("ws");
         let send = |ws: &std::path::Path| {
-            sh(ws, "git fetch -q origin && git bundle create -q ../b.bundle HEAD --not --remotes=origin");
+            sh(
+                ws,
+                "git fetch -q origin && git bundle create -q ../b.bundle HEAD --not --remotes=origin",
+            );
             std::fs::read(root.join("b.bundle")).unwrap()
         };
 
-        sh(&ws, "echo two > b.txt && git add . && git commit -qm 'Add b'");
+        sh(
+            &ws,
+            "echo two > b.txt && git add . && git commit -qm 'Add b'",
+        );
         let head = git.take_bundle(1, &send(&ws)).await.unwrap();
         git.set_review_ref(1, 7, &head).await.unwrap();
-        assert_eq!(git.rev(1, "refs/reviews/7").await.as_deref(), Some(head.as_str()));
+        assert_eq!(
+            git.rev(1, "refs/reviews/7").await.as_deref(),
+            Some(head.as_str())
+        );
         assert!(!git.contains(1, "refs/heads/main", &head).await);
         let from = git.merge_base(1, "refs/heads/main", &head).await.unwrap();
         let commits = git.commits(1, &from, &head).await.unwrap();
         assert_eq!(commits.len(), 1);
         assert_eq!(commits[0].subject, "Add b");
         let files = git.files(1, &from, &head).await.unwrap();
-        assert_eq!(files.iter().map(|f| f.path.as_str()).collect::<Vec<_>>(), ["b.txt"]);
+        assert_eq!(
+            files.iter().map(|f| f.path.as_str()).collect::<Vec<_>>(),
+            ["b.txt"]
+        );
         let (d, cut) = git.diff(1, &from, &head, 100_000).await.unwrap();
         assert!(d.contains("+two") && !cut);
         let (d, cut) = git.diff(1, &from, &head, 20).await.unwrap();
         assert!(cut && d.len() <= 20);
-        assert!(matches!(git.try_merge(1, "refs/heads/main", &head).await.unwrap(), Merge::Clean(_)));
+        assert!(matches!(
+            git.try_merge(1, "refs/heads/main", &head).await.unwrap(),
+            Merge::Clean(_)
+        ));
 
         // Merge: GitHub gets it, then the server's branch.
-        let m = MergeCommit { message: "Merge review #7: Add b\n".into(), name: "Own".into(), email: "own@users.code.local".into() };
+        let m = MergeCommit {
+            message: "Merge review #7: Add b\n".into(),
+            name: "Own".into(),
+            email: "own@users.code.local".into(),
+        };
         let sha = git.merge(1, "main", &head, &m).await.unwrap();
         assert_eq!(sh(&root, "git -C gh.git rev-parse main"), sha);
-        assert_eq!(git.rev(1, "refs/heads/main").await.as_deref(), Some(sha.as_str()));
-        assert_eq!(sh(&root, &format!("git -C gh.git rev-list --parents -n 1 {sha} | wc -w")), "3");
-        assert_eq!(git.merge(1, "main", &head, &m).await, Err(MergeError::Already));
+        assert_eq!(
+            git.rev(1, "refs/heads/main").await.as_deref(),
+            Some(sha.as_str())
+        );
+        assert_eq!(
+            sh(
+                &root,
+                &format!("git -C gh.git rev-list --parents -n 1 {sha} | wc -w")
+            ),
+            "3"
+        );
+        assert_eq!(
+            git.merge(1, "main", &head, &m).await,
+            Err(MergeError::Already)
+        );
         // The merged review's diff is still there, from main before the merge.
         let before = git.rev(1, &format!("{sha}^1")).await.unwrap();
         assert_eq!(git.files(1, &before, &head).await.unwrap().len(), 1);
 
         // The next send carries only what's new.
-        sh(&ws, "git pull -q --no-rebase origin main && echo three > c.txt && git add . && git commit -qm 'Add c'");
+        sh(
+            &ws,
+            "git pull -q --no-rebase origin main && echo three > c.txt && git add . && git commit -qm 'Add c'",
+        );
         let head2 = git.take_bundle(1, &send(&ws)).await.unwrap();
         let from2 = git.merge_base(1, "refs/heads/main", &head2).await.unwrap();
         assert_eq!(git.commits(1, &from2, &head2).await.unwrap().len(), 1);
 
         // GitHub moves on behind our back: the push is refused, nothing moves.
-        sh(&root, "git clone -q gh.git other && cd other && echo x > x.txt && git add . && git commit -qm x && git push -q origin main");
+        sh(
+            &root,
+            "git clone -q gh.git other && cd other && echo x > x.txt && git add . && git commit -qm x && git push -q origin main",
+        );
         let main_before = git.rev(1, "refs/heads/main").await;
-        assert_eq!(git.merge(1, "main", &head2, &m).await, Err(MergeError::Moved));
+        assert_eq!(
+            git.merge(1, "main", &head2, &m).await,
+            Err(MergeError::Moved)
+        );
         assert_eq!(git.rev(1, "refs/heads/main").await, main_before);
         git.fetch("1", 1).await.unwrap();
         git.merge(1, "main", &head2, &m).await.unwrap();
 
         // A clash: the same line changed on GitHub and in the workspace.
-        sh(&root, "cd other && git pull -q --no-rebase && echo theirs > a.txt && git commit -qam theirs && git push -q origin main");
+        sh(
+            &root,
+            "cd other && git pull -q --no-rebase && echo theirs > a.txt && git commit -qam theirs && git push -q origin main",
+        );
         git.fetch("1", 1).await.unwrap();
         sh(&ws, "echo mine > a.txt && git commit -qam mine");
         let head3 = git.take_bundle(1, &send(&ws)).await.unwrap();
@@ -1224,7 +1504,10 @@ mod tests {
             git.try_merge(1, "refs/heads/main", &head3).await.unwrap(),
             Merge::Conflicts(vec!["a.txt".into()])
         );
-        assert!(matches!(git.merge(1, "main", &head3, &m).await, Err(MergeError::Conflicts(_))));
+        assert!(matches!(
+            git.merge(1, "main", &head3, &m).await,
+            Err(MergeError::Conflicts(_))
+        ));
 
         // Junk instead of a bundle.
         assert!(git.take_bundle(1, b"not a bundle").await.is_err());
@@ -1236,11 +1519,20 @@ mod tests {
     async fn empty_repo() {
         let root = std::env::temp_dir().join(format!("huko-git-{}", crate::auth::random_token()));
         std::fs::create_dir_all(&root).unwrap();
-        let git = Git { data: root.join("data"), keys: root.join("data").join("keys") };
+        let git = Git {
+            data: root.join("data"),
+            keys: root.join("data").join("keys"),
+        };
         git.prepare().await.unwrap();
-        sh(&root, "git init -q --bare -b main gh.git && git clone -q --bare gh.git data/repos/3.git 2>/dev/null");
+        sh(
+            &root,
+            "git init -q --bare -b main gh.git && git clone -q --bare gh.git data/repos/3.git 2>/dev/null",
+        );
         assert!(git.branches(3).await.is_empty());
-        let sha = git.first_commit(3, "main", "shop web", "Own", "own@users.code.local").await.unwrap();
+        let sha = git
+            .first_commit(3, "main", "shop web", "Own", "own@users.code.local")
+            .await
+            .unwrap();
         assert_eq!(sh(&root, "git -C gh.git rev-parse main"), sha);
         assert_eq!(sh(&root, "git -C gh.git show main:README.md"), "# shop web");
         assert_eq!(git.branches(3).await, ["main"]);
@@ -1254,58 +1546,140 @@ mod tests {
     async fn views_leave_out_hidden_files() {
         let root = std::env::temp_dir().join(format!("huko-git-{}", crate::auth::random_token()));
         std::fs::create_dir_all(&root).unwrap();
-        let git = Git { data: root.join("data"), keys: root.join("data").join("keys") };
+        let git = Git {
+            data: root.join("data"),
+            keys: root.join("data").join("keys"),
+        };
         git.prepare().await.unwrap();
-        sh(&root, "git init -q -b main up && cd up && mkdir -p web server && echo app > web/a.ts && echo TOPSECRET > server/keys.rs && echo hi > README.md && git add . && git commit -qm one");
+        sh(
+            &root,
+            "git init -q -b main up && cd up && mkdir -p web server && echo app > web/a.ts && echo TOPSECRET > server/keys.rs && echo hi > README.md && git add . && git commit -qm one",
+        );
         sh(&root, "git clone -q --bare up data/repos/4.git");
         let keep = |p: &str| !p.starts_with("server/");
         let msg = |s: &str| format!("main as you see it\n\nHuko-Source: {s}\n");
         let src = git.rev(4, "refs/heads/main").await.unwrap();
-        let v1 = git.view_commit(4, &src, None, keep, &msg(&src)).await.unwrap();
-        assert_eq!(git.trailer(4, &v1, "Huko-Source").await.as_deref(), Some(src.as_str()));
+        let v1 = git
+            .view_commit(4, &src, None, keep, &msg(&src))
+            .await
+            .unwrap();
+        assert_eq!(
+            git.trailer(4, &v1, "Huko-Source").await.as_deref(),
+            Some(src.as_str())
+        );
         assert_eq!(git.paths(4, &v1).await.unwrap(), ["README.md", "web/a.ts"]);
         let view = git.view_repo(4, 9);
         git.push_view(4, &view, &v1, "main").await.unwrap();
 
         // Main moves, hidden file and all: the next view follows the last one.
-        sh(&root, "cd up && echo TOPSECRET2 >> server/keys.rs && echo more >> web/a.ts && git commit -qam two");
-        sh(&root, "git -C data/repos/4.git fetch -q ../../../up '+refs/heads/*:refs/heads/*'");
+        sh(
+            &root,
+            "cd up && echo TOPSECRET2 >> server/keys.rs && echo more >> web/a.ts && git commit -qam two",
+        );
+        sh(
+            &root,
+            "git -C data/repos/4.git fetch -q ../../../up '+refs/heads/*:refs/heads/*'",
+        );
         let src2 = git.rev(4, "refs/heads/main").await.unwrap();
-        let v2 = git.view_commit(4, &src2, Some(&v1), keep, &msg(&src2)).await.unwrap();
+        let v2 = git
+            .view_commit(4, &src2, Some(&v1), keep, &msg(&src2))
+            .await
+            .unwrap();
         git.push_view(4, &view, &v2, "main").await.unwrap();
         let vp = view.display().to_string();
         assert_eq!(sh(&root, &format!("git -C {vp} rev-parse main")), v2);
-        assert_eq!(sh(&root, &format!("git -C {vp} rev-list --count main")), "2");
+        assert_eq!(
+            sh(&root, &format!("git -C {vp} rev-list --count main")),
+            "2"
+        );
         // No object in the view repo holds the hidden file, in any version.
-        let objects = sh(&root, &format!("git -C {vp} cat-file --batch-all-objects --batch-check='%(objectname)'"));
+        let objects = sh(
+            &root,
+            &format!("git -C {vp} cat-file --batch-all-objects --batch-check='%(objectname)'"),
+        );
         for secret in ["TOPSECRET", "TOPSECRET\nTOPSECRET2"] {
-            let blob = sh(&root, &format!("printf '{secret}\\n' | git hash-object --stdin"));
+            let blob = sh(
+                &root,
+                &format!("printf '{secret}\\n' | git hash-object --stdin"),
+            );
             assert!(!objects.contains(&blob), "hidden blob in the view repo");
-            assert!(sh(&root, &format!("git -C data/repos/4.git cat-file -t {blob}")) == "blob", "the check itself works");
+            assert!(
+                sh(
+                    &root,
+                    &format!("git -C data/repos/4.git cat-file -t {blob}")
+                ) == "blob",
+                "the check itself works"
+            );
         }
         assert!(!sh(&root, &format!("git -C {vp} log --all -p")).contains("TOPSECRET"));
 
         // A member works from the view and sends it back: it becomes one
         // real commit on the real main, hidden file untouched.
         git.set_ref(4, "refs/views/9", &v2).await.unwrap();
-        sh(&root, &format!("git clone -q {vp} ws && cd ws && git config user.name Dev && git config user.email d@x && echo edit >> web/a.ts && git commit -qam 'Edit a' && echo new > web/b.ts && git add . && git commit -qm 'Add b' && git rm -q README.md && git commit -qm 'Drop readme' && git bundle create -q ../w.bundle HEAD --not --remotes=origin"));
-        let head = git.take_bundle(4, &std::fs::read(root.join("w.bundle")).unwrap()).await.unwrap();
+        sh(
+            &root,
+            &format!(
+                "git clone -q {vp} ws && cd ws && git config user.name Dev && git config user.email d@x && echo edit >> web/a.ts && git commit -qam 'Edit a' && echo new > web/b.ts && git add . && git commit -qm 'Add b' && git rm -q README.md && git commit -qm 'Drop readme' && git bundle create -q ../w.bundle HEAD --not --remotes=origin"
+            ),
+        );
+        let head = git
+            .take_bundle(4, &std::fs::read(root.join("w.bundle")).unwrap())
+            .await
+            .unwrap();
         let base = git.merge_base(4, &head, "refs/views/9").await.unwrap();
         assert_eq!(base, v2);
         let source = git.trailer(4, &base, "Huko-Source").await.unwrap();
         assert_eq!(source, src2);
         let changes = git.raw_changes(4, &base, &head).await.unwrap();
-        let summary: Vec<(char, &str)> = changes.iter().map(|c| (c.status, c.path.as_str())).collect();
-        assert_eq!(summary, [('D', "README.md"), ('M', "web/a.ts"), ('A', "web/b.ts")]);
-        let real = git.commit_changes(4, &source, &changes, ("Dev", "dev@users.code.local"), "Work").await.unwrap();
+        let summary: Vec<(char, &str)> = changes
+            .iter()
+            .map(|c| (c.status, c.path.as_str()))
+            .collect();
+        assert_eq!(
+            summary,
+            [('D', "README.md"), ('M', "web/a.ts"), ('A', "web/b.ts")]
+        );
+        let real = git
+            .commit_changes(
+                4,
+                &source,
+                &changes,
+                ("Dev", "dev@users.code.local"),
+                "Work",
+            )
+            .await
+            .unwrap();
         assert_eq!(git.rev(4, &format!("{real}^1")).await.unwrap(), src2);
-        assert_eq!(git.paths(4, &real).await.unwrap(), ["server/keys.rs", "web/a.ts", "web/b.ts"]);
-        let show = |what: &str| sh(&root, &format!("git -C data/repos/4.git show {real}:{what}"));
+        assert_eq!(
+            git.paths(4, &real).await.unwrap(),
+            ["server/keys.rs", "web/a.ts", "web/b.ts"]
+        );
+        let show = |what: &str| {
+            sh(
+                &root,
+                &format!("git -C data/repos/4.git show {real}:{what}"),
+            )
+        };
         assert_eq!(show("server/keys.rs"), "TOPSECRET\nTOPSECRET2");
         assert_eq!(show("web/a.ts"), "app\nmore\nedit");
-        assert_eq!(sh(&root, &format!("git -C data/repos/4.git log -1 --format=%an/%ae {real}")), "Dev/dev@users.code.local");
+        assert_eq!(
+            sh(
+                &root,
+                &format!("git -C data/repos/4.git log -1 --format=%an/%ae {real}")
+            ),
+            "Dev/dev@users.code.local"
+        );
         // The same work again makes the same tree.
-        let again = git.commit_changes(4, &source, &changes, ("Dev", "dev@users.code.local"), "Work").await.unwrap();
+        let again = git
+            .commit_changes(
+                4,
+                &source,
+                &changes,
+                ("Dev", "dev@users.code.local"),
+                "Work",
+            )
+            .await
+            .unwrap();
         assert_eq!(git.tree_of(4, &again).await, git.tree_of(4, &real).await);
         let _ = std::fs::remove_dir_all(&root);
     }

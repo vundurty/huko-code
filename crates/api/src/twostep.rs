@@ -157,7 +157,15 @@ pub fn seal_old(db: &Connection, vault: &crate::vault::Vault) {
         .and_then(|mut s| s.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?.collect())
         .unwrap_or_default();
     for (id, totp, pending) in rows {
-        let seal = |v: Option<String>| v.map(|s| if s.starts_with("v1:") { s } else { vault.seal(&s) });
+        let seal = |v: Option<String>| {
+            v.map(|s| {
+                if s.starts_with("v1:") {
+                    s
+                } else {
+                    vault.seal(&s)
+                }
+            })
+        };
         let _ = db.execute(
             "UPDATE users SET totp = ?1, totp_pending = ?2 WHERE id = ?3",
             params![seal(totp), seal(pending), id],
@@ -166,7 +174,13 @@ pub fn seal_old(db: &Connection, vault: &crate::vault::Vault) {
 }
 
 /// Checks a typed code (from the app, or a backup code) and uses it up.
-pub fn accept(db: &Connection, vault: &crate::vault::Vault, user_id: i64, typed: &str, now: i64) -> bool {
+pub fn accept(
+    db: &Connection,
+    vault: &crate::vault::Vault,
+    user_id: i64,
+    typed: &str,
+    now: i64,
+) -> bool {
     let row: Option<(Option<String>, i64)> = db
         .query_row(
             "SELECT totp, totp_step FROM users WHERE id = ?1",
@@ -227,17 +241,26 @@ mod tests {
         )
         .unwrap();
         seal_old(&db, &v);
-        let (t, p): (String, String) = db.query_row("SELECT totp, totp_pending FROM users WHERE id = 1", [], |r| Ok((r.get(0)?, r.get(1)?))).unwrap();
+        let (t, p): (String, String) = db
+            .query_row(
+                "SELECT totp, totp_pending FROM users WHERE id = 1",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .unwrap();
         assert!(t.starts_with("v1:") && p.starts_with("v1:") && !t.contains(&secret));
         assert_eq!(v.open_secret(&t).as_deref(), Some(secret.as_str()));
         // Sealing twice changes nothing; codes still work.
         seal_old(&db, &v);
-        let t2: String = db.query_row("SELECT totp FROM users WHERE id = 1", [], |r| r.get(0)).unwrap();
+        let t2: String = db
+            .query_row("SELECT totp FROM users WHERE id = 1", [], |r| r.get(0))
+            .unwrap();
         assert_eq!(t, t2);
         assert!(accept(&db, &v, 1, "287082", 59));
         // Another server's master key opens nothing.
         let other = crate::vault::Vault::from_key(&[1; 32]);
-        db.execute("UPDATE users SET totp_step = 0 WHERE id = 1", []).unwrap();
+        db.execute("UPDATE users SET totp_step = 0 WHERE id = 1", [])
+            .unwrap();
         assert!(!accept(&db, &other, 1, "287082", 59));
     }
 

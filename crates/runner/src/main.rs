@@ -165,7 +165,10 @@ struct AiModel {
 
 /// A model name as agents use it, e.g. `deepseek/deepseek-flash`.
 fn model_name(s: &str) -> bool {
-    !s.is_empty() && s.len() <= 160 && s.chars().all(|c| c.is_ascii_alphanumeric() || "-._:/@".contains(c))
+    !s.is_empty()
+        && s.len() <= 160
+        && s.chars()
+            .all(|c| c.is_ascii_alphanumeric() || "-._:/@".contains(c))
 }
 
 impl Ai {
@@ -178,7 +181,9 @@ impl Ai {
                 model_name(&m.name)
                     && (1_000..=100_000_000).contains(&m.context)
                     && m.formats.len() <= 3
-                    && m.formats.iter().all(|f| ["anthropic", "chat", "responses"].contains(&f.as_str()))
+                    && m.formats
+                        .iter()
+                        .all(|f| ["anthropic", "chat", "responses"].contains(&f.as_str()))
             })
     }
 }
@@ -373,7 +378,10 @@ async fn start_one(r: &Runner, id: i64, b: &Start) -> Result<(), (StatusCode, St
         format!("HUKO_WORKSPACE={id}"),
     ];
     if let Some(ro) = &b.readonly {
-        env.push(format!("HUKO_READONLY={}", serde_json::to_string(ro).unwrap_or_default()));
+        env.push(format!(
+            "HUKO_READONLY={}",
+            serde_json::to_string(ro).unwrap_or_default()
+        ));
     }
     if b.chat_only {
         env.push("HUKO_CHAT_ONLY=1".into());
@@ -384,7 +392,10 @@ async fn start_one(r: &Runner, id: i64, b: &Start) -> Result<(), (StatusCode, St
         env.push(format!("ANTHROPIC_API_KEY={}", ai.token));
         env.push(format!("OPENAI_API_KEY={}", ai.token));
         env.push(format!("HUKO_MODEL={}", ai.model.as_deref().unwrap_or("")));
-        env.push(format!("HUKO_MODELS={}", serde_json::to_string(&ai.models).unwrap_or_else(|_| "[]".into())));
+        env.push(format!(
+            "HUKO_MODELS={}",
+            serde_json::to_string(&ai.models).unwrap_or_else(|_| "[]".into())
+        ));
     }
     let vol = |source: String, target: &str, read_only: bool, subpath: Option<String>| Mount {
         typ: Some(MountType::VOLUME),
@@ -419,7 +430,12 @@ async fn start_one(r: &Runner, id: i64, b: &Start) -> Result<(), (StatusCode, St
             mounts: Some(vec![
                 vol(volume(id, "home"), "/home/node", false, None),
                 vol(volume(id, "work"), "/workspace", false, None),
-                vol(r.data_volume.clone(), "/srv/origin.git", true, Some(b.origin())),
+                vol(
+                    r.data_volume.clone(),
+                    "/srv/origin.git",
+                    true,
+                    Some(b.origin()),
+                ),
             ]),
             tmpfs: Some(HashMap::from([(
                 "/tmp".into(),
@@ -664,8 +680,8 @@ async fn bundle(
     Path(id): Path<i64>,
     Json(b): Json<Send>,
 ) -> Response {
-    use bollard::exec::{CreateExecOptions, StartExecResults};
     use bollard::container::LogOutput;
+    use bollard::exec::{CreateExecOptions, StartExecResults};
     if !authorised(&r, &h) {
         return deny(StatusCode::UNAUTHORIZED, "no");
     }
@@ -697,10 +713,18 @@ async fn bundle(
         )
         .await;
     let Ok(exec) = made else {
-        return deny(StatusCode::CONFLICT, "Start the workspace first: its work is sent from inside it.");
+        return deny(
+            StatusCode::CONFLICT,
+            "Start the workspace first: its work is sent from inside it.",
+        );
     };
-    let Ok(StartExecResults::Attached { mut output, .. }) = r.docker.start_exec(&exec.id, None).await else {
-        return deny(StatusCode::INTERNAL_SERVER_ERROR, "Couldn't run the send step in the workspace.");
+    let Ok(StartExecResults::Attached { mut output, .. }) =
+        r.docker.start_exec(&exec.id, None).await
+    else {
+        return deny(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "Couldn't run the send step in the workspace.",
+        );
     };
     let (mut out, mut err) = (Vec::new(), String::new());
     let work = async {
@@ -729,7 +753,12 @@ async fn bundle(
                 "The work is over 100 MB. Check that .gitignore leaves out folders like node_modules and build output.",
             );
         }
-        Err(_) => return deny(StatusCode::GATEWAY_TIMEOUT, "Sending took over two minutes."),
+        Err(_) => {
+            return deny(
+                StatusCode::GATEWAY_TIMEOUT,
+                "Sending took over two minutes.",
+            );
+        }
     }
     let code = r
         .docker
@@ -739,15 +768,32 @@ async fn bundle(
         .and_then(|i| i.exit_code)
         .unwrap_or(-1);
     match code {
-        0 => (StatusCode::OK, [("content-type", "application/octet-stream")], out).into_response(),
+        0 => (
+            StatusCode::OK,
+            [("content-type", "application/octet-stream")],
+            out,
+        )
+            .into_response(),
         3 if b.preview => StatusCode::NO_CONTENT.into_response(),
-        3 => deny(StatusCode::CONFLICT, "Nothing to send: there are no changes since main."),
+        3 => deny(
+            StatusCode::CONFLICT,
+            "Nothing to send: there are no changes since main.",
+        ),
         _ => {
-            let last = err.lines().rev().find(|l| !l.trim().is_empty()).unwrap_or("").trim();
+            let last = err
+                .lines()
+                .rev()
+                .find(|l| !l.trim().is_empty())
+                .unwrap_or("")
+                .trim();
             let last: String = last.chars().take(300).collect();
             deny(
                 StatusCode::UNPROCESSABLE_ENTITY,
-                &if last.is_empty() { "The send step failed in the workspace.".to_string() } else { format!("The send step failed: {last}") },
+                &if last.is_empty() {
+                    "The send step failed in the workspace.".to_string()
+                } else {
+                    format!("The send step failed: {last}")
+                },
             )
         }
     }
@@ -787,14 +833,19 @@ impl ChatTurn {
     fn ok(&self) -> bool {
         // Messages and the rule may have line breaks and tabs, nothing else
         // below a space.
-        let text = |s: &str, max: usize| s.len() <= max && !s.chars().any(|c| c.is_control() && c != '\n' && c != '\t');
+        let text = |s: &str, max: usize| {
+            s.len() <= max && !s.chars().any(|c| c.is_control() && c != '\n' && c != '\t')
+        };
         self.chat > 0
             && ["claude", "opencode"].contains(&self.agent.as_str())
             && !self.message.trim().is_empty()
             && text(&self.message, 20_000)
             && model_name(&self.model)
             && self.session.len() <= 120
-            && self.session.chars().all(|c| c.is_ascii_alphanumeric() || "-_".contains(c))
+            && self
+                .session
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || "-_".contains(c))
             && text(&self.rule, 10_000)
             && plain(&self.branch, 200)
             && self.born >= 0
@@ -847,8 +898,13 @@ async fn chat_turn(
     let Ok(exec) = made else {
         return deny(StatusCode::CONFLICT, "The workspace isn't running.");
     };
-    let Ok(StartExecResults::Attached { mut output, .. }) = r.docker.start_exec(&exec.id, None).await else {
-        return deny(StatusCode::INTERNAL_SERVER_ERROR, "Couldn't start the agent in the workspace.");
+    let Ok(StartExecResults::Attached { mut output, .. }) =
+        r.docker.start_exec(&exec.id, None).await
+    else {
+        return deny(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "Couldn't start the agent in the workspace.",
+        );
     };
     let (tx, rx) = tokio::sync::mpsc::channel::<Vec<u8>>(64);
     let docker = r.docker.clone();
@@ -870,8 +926,20 @@ async fn chat_turn(
                 Err(_) => break,
             }
         }
-        let code = docker.inspect_exec(&exec.id).await.ok().and_then(|i| i.exit_code).unwrap_or(-1);
-        let tail: String = err.chars().rev().take(2000).collect::<Vec<_>>().into_iter().rev().collect();
+        let code = docker
+            .inspect_exec(&exec.id)
+            .await
+            .ok()
+            .and_then(|i| i.exit_code)
+            .unwrap_or(-1);
+        let tail: String = err
+            .chars()
+            .rev()
+            .take(2000)
+            .collect::<Vec<_>>()
+            .into_iter()
+            .rev()
+            .collect();
         let last = json!({ "type": "huko_exit", "code": code, "stderr": tail });
         let _ = tx.send(format!("\n{last}\n").into_bytes()).await;
     });
@@ -887,7 +955,11 @@ async fn chat_turn(
 }
 
 /// Stops chat N's running turn in workspace W.
-async fn chat_stop(State(r): State<Shared>, h: HeaderMap, Path((id, chat)): Path<(i64, i64)>) -> Response {
+async fn chat_stop(
+    State(r): State<Shared>,
+    h: HeaderMap,
+    Path((id, chat)): Path<(i64, i64)>,
+) -> Response {
     use bollard::exec::{CreateExecOptions, StartExecResults};
     if !authorised(&r, &h) {
         return deny(StatusCode::UNAUTHORIZED, "no");
@@ -895,7 +967,8 @@ async fn chat_stop(State(r): State<Shared>, h: HeaderMap, Path((id, chat)): Path
     if id <= 0 || chat <= 0 {
         return deny(StatusCode::BAD_REQUEST, "bad request");
     }
-    let cmd = "p=$(cat /tmp/huko-chat-$HUKO_CHAT.pid 2>/dev/null) && kill -TERM \"$p\" 2>/dev/null; true";
+    let cmd =
+        "p=$(cat /tmp/huko-chat-$HUKO_CHAT.pid 2>/dev/null) && kill -TERM \"$p\" 2>/dev/null; true";
     if let Ok(exec) = r
         .docker
         .create_exec(
@@ -908,7 +981,8 @@ async fn chat_stop(State(r): State<Shared>, h: HeaderMap, Path((id, chat)): Path
             },
         )
         .await
-        && let Ok(StartExecResults::Attached { mut output, .. }) = r.docker.start_exec(&exec.id, None).await
+        && let Ok(StartExecResults::Attached { mut output, .. }) =
+            r.docker.start_exec(&exec.id, None).await
     {
         while output.next().await.is_some() {}
     }
@@ -967,9 +1041,18 @@ async fn run_check(r: &Runner, b: &Check) -> Result<serde_json::Value, String> {
     }
     let _ = r
         .docker
-        .remove_container(&name, Some(RemoveContainerOptions { force: true, ..Default::default() }))
+        .remove_container(
+            &name,
+            Some(RemoveContainerOptions {
+                force: true,
+                ..Default::default()
+            }),
+        )
         .await;
-    let _ = r.docker.remove_volume(&work, None::<RemoveVolumeOptions>).await;
+    let _ = r
+        .docker
+        .remove_volume(&work, None::<RemoveVolumeOptions>)
+        .await;
 
     if r.docker.inspect_network(CHECK_NET, None).await.is_err() {
         r.docker
@@ -989,7 +1072,10 @@ async fn run_check(r: &Runner, b: &Check) -> Result<serde_json::Value, String> {
                 CHECK_NET,
                 NetworkConnectRequest {
                     container: cid,
-                    endpoint_config: Some(EndpointSettings { aliases: Some(vec![service]), ..Default::default() }),
+                    endpoint_config: Some(EndpointSettings {
+                        aliases: Some(vec![service]),
+                        ..Default::default()
+                    }),
                 },
             )
             .await;
@@ -1018,13 +1104,22 @@ async fn run_check(r: &Runner, b: &Check) -> Result<serde_json::Value, String> {
     ];
     // The package proxy's address and the like; never a key (AI calls have
     // no route from here anyway).
-    env.extend(r.extra_env.iter().filter(|e| !e.contains("_BASE_URL=")).cloned());
+    env.extend(
+        r.extra_env
+            .iter()
+            .filter(|e| !e.contains("_BASE_URL="))
+            .cloned(),
+    );
     let mount = |source: String, target: &str, read_only: bool, subpath: Option<String>| Mount {
         typ: Some(MountType::VOLUME),
         source: Some(source),
         target: Some(target.into()),
         read_only: Some(read_only),
-        volume_options: subpath.map(|s| MountVolumeOptions { subpath: Some(s), no_copy: Some(true), ..Default::default() }),
+        volume_options: subpath.map(|s| MountVolumeOptions {
+            subpath: Some(s),
+            no_copy: Some(true),
+            ..Default::default()
+        }),
         ..Default::default()
     };
     let body = ContainerCreateBody {
@@ -1039,9 +1134,17 @@ async fn run_check(r: &Runner, b: &Check) -> Result<serde_json::Value, String> {
         host_config: Some(HostConfig {
             mounts: Some(vec![
                 mount(work.clone(), "/work", false, None),
-                mount(r.data_volume.clone(), "/srv/origin.git", true, Some(format!("repos/{}.git", b.project_id))),
+                mount(
+                    r.data_volume.clone(),
+                    "/srv/origin.git",
+                    true,
+                    Some(format!("repos/{}.git", b.project_id)),
+                ),
             ]),
-            tmpfs: Some(HashMap::from([("/tmp".into(), "size=512m,mode=1777".into())])),
+            tmpfs: Some(HashMap::from([(
+                "/tmp".into(),
+                "size=512m,mode=1777".into(),
+            )])),
             readonly_rootfs: Some(true),
             cap_drop: Some(vec!["ALL".into()]),
             security_opt: Some(vec!["no-new-privileges:true".into()]),
@@ -1056,23 +1159,40 @@ async fn run_check(r: &Runner, b: &Check) -> Result<serde_json::Value, String> {
         ..Default::default()
     };
     r.docker
-        .create_container(Some(CreateContainerOptions { name: Some(name.clone()), ..Default::default() }), body)
+        .create_container(
+            Some(CreateContainerOptions {
+                name: Some(name.clone()),
+                ..Default::default()
+            }),
+            body,
+        )
         .await
         .map_err(|e| e.to_string())?;
     let started = std::time::Instant::now();
-    r.docker.start_container(&name, None).await.map_err(|e| e.to_string())?;
+    r.docker
+        .start_container(&name, None)
+        .await
+        .map_err(|e| e.to_string())?;
 
     let mut waiting = r.docker.wait_container(&name, None::<WaitContainerOptions>);
     let limit = Duration::from_secs(b.minutes * 60);
     let (code, timed_out) = match tokio::time::timeout(limit, waiting.next()).await {
         Ok(Some(Ok(w))) => (w.status_code, false),
         // A non-zero exit comes back as an error carrying the code.
-        Ok(Some(Err(bollard::errors::Error::DockerContainerWaitError { code, .. }))) => (code, false),
+        Ok(Some(Err(bollard::errors::Error::DockerContainerWaitError { code, .. }))) => {
+            (code, false)
+        }
         Ok(_) => (-1, false),
         Err(_) => {
             let _ = r
                 .docker
-                .stop_container(&name, Some(StopContainerOptions { t: Some(5), ..Default::default() }))
+                .stop_container(
+                    &name,
+                    Some(StopContainerOptions {
+                        t: Some(5),
+                        ..Default::default()
+                    }),
+                )
                 .await;
             (-1, true)
         }
@@ -1080,7 +1200,12 @@ async fn run_check(r: &Runner, b: &Check) -> Result<serde_json::Value, String> {
     let seconds = started.elapsed().as_secs();
     let mut logs = r.docker.logs(
         &name,
-        Some(LogsOptions { stdout: true, stderr: true, tail: "4000".into(), ..Default::default() }),
+        Some(LogsOptions {
+            stdout: true,
+            stderr: true,
+            tail: "4000".into(),
+            ..Default::default()
+        }),
     );
     let mut log = Vec::new();
     while let Some(Ok(chunk)) = logs.next().await {
@@ -1091,9 +1216,18 @@ async fn run_check(r: &Runner, b: &Check) -> Result<serde_json::Value, String> {
     }
     let _ = r
         .docker
-        .remove_container(&name, Some(RemoveContainerOptions { force: true, ..Default::default() }))
+        .remove_container(
+            &name,
+            Some(RemoveContainerOptions {
+                force: true,
+                ..Default::default()
+            }),
+        )
         .await;
-    let _ = r.docker.remove_volume(&work, None::<RemoveVolumeOptions>).await;
+    let _ = r
+        .docker
+        .remove_volume(&work, None::<RemoveVolumeOptions>)
+        .await;
     Ok(json!({
         "exit_code": code, "timed_out": timed_out, "seconds": seconds,
         "log": String::from_utf8_lossy(&log),
@@ -1135,7 +1269,8 @@ fn preview_ref(r: &str) -> bool {
         && !r.contains("..")
         && !r.contains("//")
         && !r.ends_with('/')
-        && r.chars().all(|c| c.is_ascii_alphanumeric() || "-._/".contains(c));
+        && r.chars()
+            .all(|c| c.is_ascii_alphanumeric() || "-._/".contains(c));
     let digits = |s: &str| !s.is_empty() && s.len() <= 12 && s.chars().all(|c| c.is_ascii_digit());
     ok_chars
         && (r.strip_prefix("refs/previews/w").is_some_and(digits)
@@ -1195,7 +1330,10 @@ async fn join(r: &Runner, net: &str, names: &[&str]) -> Result<(), String> {
                 net,
                 NetworkConnectRequest {
                     container: cid,
-                    endpoint_config: Some(EndpointSettings { aliases: Some(vec![service]), ..Default::default() }),
+                    endpoint_config: Some(EndpointSettings {
+                        aliases: Some(vec![service]),
+                        ..Default::default()
+                    }),
                 },
             )
             .await;
@@ -1213,18 +1351,34 @@ async fn preview_list(r: &Runner) -> Result<Vec<PreviewStatus>, String> {
     let filters = HashMap::from([("label".to_string(), vec!["huko.preview".to_string()])]);
     let found = r
         .docker
-        .list_containers(Some(ListContainersOptions { all: true, filters: Some(filters), ..Default::default() }))
+        .list_containers(Some(ListContainersOptions {
+            all: true,
+            filters: Some(filters),
+            ..Default::default()
+        }))
         .await
         .map_err(|e| e.to_string())?;
     let mut out = Vec::new();
     for c in found {
         let labels = c.labels.clone().unwrap_or_default();
-        let Some(key) = labels.get("huko.preview").filter(|k| preview_key(k)).cloned() else { continue };
-        let project_id = labels.get("huko.project").and_then(|s| s.parse().ok()).unwrap_or(0);
+        let Some(key) = labels
+            .get("huko.preview")
+            .filter(|k| preview_key(k))
+            .cloned()
+        else {
+            continue;
+        };
+        let project_id = labels
+            .get("huko.project")
+            .and_then(|s| s.parse().ok())
+            .unwrap_or(0);
         let commit = labels.get("huko.commit").cloned().unwrap_or_default();
         let running = c.state.as_ref().is_some_and(|s| s.to_string() == "running");
         let ready = running
-            && c.health.as_ref().and_then(|h| h.status.as_ref()).is_some_and(|s| s.to_string() == "healthy");
+            && c.health
+                .as_ref()
+                .and_then(|h| h.status.as_ref())
+                .is_some_and(|s| s.to_string() == "healthy");
         let exit_code = if running {
             None
         } else {
@@ -1251,15 +1405,33 @@ async fn preview_list(r: &Runner) -> Result<Vec<PreviewStatus>, String> {
     let vols = r
         .docker
         .list_volumes(Some(bollard::query_parameters::ListVolumesOptions {
-            filters: Some(HashMap::from([("label".to_string(), vec!["huko.preview".to_string()])])),
+            filters: Some(HashMap::from([(
+                "label".to_string(),
+                vec!["huko.preview".to_string()],
+            )])),
         }))
         .await
         .map_err(|e| e.to_string())?;
     for v in vols.volumes.unwrap_or_default() {
-        let Some(key) = v.labels.get("huko.preview").filter(|k| preview_key(k)).cloned() else { continue };
+        let Some(key) = v
+            .labels
+            .get("huko.preview")
+            .filter(|k| preview_key(k))
+            .cloned()
+        else {
+            continue;
+        };
         if !out.iter().any(|p| p.key == key) {
-            let project_id = v.labels.get("huko.project").and_then(|s| s.parse().ok()).unwrap_or(0);
-            out.push(PreviewStatus { key, project_id, ..Default::default() });
+            let project_id = v
+                .labels
+                .get("huko.project")
+                .and_then(|s| s.parse().ok())
+                .unwrap_or(0);
+            out.push(PreviewStatus {
+                key,
+                project_id,
+                ..Default::default()
+            });
         }
     }
     Ok(out)
@@ -1275,7 +1447,11 @@ async fn previews(State(r): State<Shared>, h: HeaderMap) -> Response {
     }
 }
 
-async fn preview_start(State(r): State<Shared>, h: HeaderMap, Json(b): Json<PreviewStart>) -> Response {
+async fn preview_start(
+    State(r): State<Shared>,
+    h: HeaderMap,
+    Json(b): Json<PreviewStart>,
+) -> Response {
     if !authorised(&r, &h) {
         return deny(StatusCode::UNAUTHORIZED, "no");
     }
@@ -1299,13 +1475,22 @@ async fn start_preview(r: &Runner, b: &PreviewStart) -> Result<(), (StatusCode, 
     if others >= r.max_previews {
         return Err((
             StatusCode::CONFLICT,
-            format!("The server is running its limit of {} previews.", r.max_previews),
+            format!(
+                "The server is running its limit of {} previews.",
+                r.max_previews
+            ),
         ));
     }
     let name = pv_container(&b.key);
     let _ = r
         .docker
-        .remove_container(&name, Some(RemoveContainerOptions { force: true, ..Default::default() }))
+        .remove_container(
+            &name,
+            Some(RemoveContainerOptions {
+                force: true,
+                ..Default::default()
+            }),
+        )
         .await;
     let net = pv_network(&b.key);
     if r.docker.inspect_network(&net, None).await.is_err() {
@@ -1320,7 +1505,9 @@ async fn start_preview(r: &Runner, b: &PreviewStart) -> Result<(), (StatusCode, 
             .await
             .map_err(|e| fail(e.to_string()))?;
     }
-    join(r, &net, &["preview", "pkg-proxy"]).await.map_err(fail)?;
+    join(r, &net, &["preview", "pkg-proxy"])
+        .await
+        .map_err(fail)?;
     r.docker
         .create_volume(VolumeCreateRequest {
             name: Some(pv_volume(&b.key)),
@@ -1345,7 +1532,9 @@ async fn start_preview(r: &Runner, b: &PreviewStart) -> Result<(), (StatusCode, 
     env.extend(
         r.extra_env
             .iter()
-            .filter(|e| !e.contains("_BASE_URL=") && !e.contains("_API_KEY=") && !e.contains("TOKEN="))
+            .filter(|e| {
+                !e.contains("_BASE_URL=") && !e.contains("_API_KEY=") && !e.contains("TOKEN=")
+            })
             .cloned(),
     );
     let mount = |source: String, target: &str, read_only: bool, subpath: Option<String>| Mount {
@@ -1353,7 +1542,11 @@ async fn start_preview(r: &Runner, b: &PreviewStart) -> Result<(), (StatusCode, 
         source: Some(source),
         target: Some(target.into()),
         read_only: Some(read_only),
-        volume_options: subpath.map(|s| MountVolumeOptions { subpath: Some(s), no_copy: Some(true), ..Default::default() }),
+        volume_options: subpath.map(|s| MountVolumeOptions {
+            subpath: Some(s),
+            no_copy: Some(true),
+            ..Default::default()
+        }),
         ..Default::default()
     };
     let secs = |n: i64| n * 1_000_000_000;
@@ -1371,7 +1564,10 @@ async fn start_preview(r: &Runner, b: &PreviewStart) -> Result<(), (StatusCode, 
         healthcheck: Some(bollard::models::HealthConfig {
             test: Some(vec![
                 "CMD-SHELL".into(),
-                format!("curl -s -o /dev/null --max-time 2 http://127.0.0.1:{}/", b.port),
+                format!(
+                    "curl -s -o /dev/null --max-time 2 http://127.0.0.1:{}/",
+                    b.port
+                ),
             ]),
             interval: Some(secs(3)),
             timeout: Some(secs(3)),
@@ -1382,9 +1578,17 @@ async fn start_preview(r: &Runner, b: &PreviewStart) -> Result<(), (StatusCode, 
         host_config: Some(HostConfig {
             mounts: Some(vec![
                 mount(pv_volume(&b.key), "/work", false, None),
-                mount(r.data_volume.clone(), "/srv/origin.git", true, Some(format!("repos/{}.git", b.project_id))),
+                mount(
+                    r.data_volume.clone(),
+                    "/srv/origin.git",
+                    true,
+                    Some(format!("repos/{}.git", b.project_id)),
+                ),
             ]),
-            tmpfs: Some(HashMap::from([("/tmp".into(), "size=512m,mode=1777".into())])),
+            tmpfs: Some(HashMap::from([(
+                "/tmp".into(),
+                "size=512m,mode=1777".into(),
+            )])),
             readonly_rootfs: Some(true),
             cap_drop: Some(vec!["ALL".into()]),
             security_opt: Some(vec!["no-new-privileges:true".into()]),
@@ -1394,22 +1598,37 @@ async fn start_preview(r: &Runner, b: &PreviewStart) -> Result<(), (StatusCode, 
             pids_limit: Some(512),
             init: Some(true),
             network_mode: Some(net.clone()),
-            restart_policy: Some(RestartPolicy { name: Some(RestartPolicyNameEnum::NO), ..Default::default() }),
+            restart_policy: Some(RestartPolicy {
+                name: Some(RestartPolicyNameEnum::NO),
+                ..Default::default()
+            }),
             ..Default::default()
         }),
         networking_config: Some(NetworkingConfig {
             endpoints_config: Some(HashMap::from([(
                 net.clone(),
-                EndpointSettings { aliases: Some(vec![pv_alias(&b.key)]), ..Default::default() },
+                EndpointSettings {
+                    aliases: Some(vec![pv_alias(&b.key)]),
+                    ..Default::default()
+                },
             )])),
         }),
         ..Default::default()
     };
     r.docker
-        .create_container(Some(CreateContainerOptions { name: Some(name.clone()), ..Default::default() }), body)
+        .create_container(
+            Some(CreateContainerOptions {
+                name: Some(name.clone()),
+                ..Default::default()
+            }),
+            body,
+        )
         .await
         .map_err(|e| fail(e.to_string()))?;
-    r.docker.start_container(&name, None).await.map_err(|e| fail(e.to_string()))?;
+    r.docker
+        .start_container(&name, None)
+        .await
+        .map_err(|e| fail(e.to_string()))?;
     Ok(())
 }
 
@@ -1417,13 +1636,25 @@ async fn start_preview(r: &Runner, b: &PreviewStart) -> Result<(), (StatusCode, 
 async fn stop_preview(r: &Runner, key: &str) {
     let _ = r
         .docker
-        .remove_container(&pv_container(key), Some(RemoveContainerOptions { force: true, ..Default::default() }))
+        .remove_container(
+            &pv_container(key),
+            Some(RemoveContainerOptions {
+                force: true,
+                ..Default::default()
+            }),
+        )
         .await;
     if let Ok(found) = services(r, &["preview", "pkg-proxy"]).await {
         for (cid, _) in found {
             let _ = r
                 .docker
-                .disconnect_network(&pv_network(key), NetworkDisconnectRequest { container: cid, force: Some(true) })
+                .disconnect_network(
+                    &pv_network(key),
+                    NetworkDisconnectRequest {
+                        container: cid,
+                        force: Some(true),
+                    },
+                )
                 .await;
         }
     }
@@ -1441,7 +1672,11 @@ async fn preview_stop(State(r): State<Shared>, h: HeaderMap, Path(key): Path<Str
     Json(json!({ "ok": true })).into_response()
 }
 
-async fn preview_delete(State(r): State<Shared>, h: HeaderMap, Path(key): Path<String>) -> Response {
+async fn preview_delete(
+    State(r): State<Shared>,
+    h: HeaderMap,
+    Path(key): Path<String>,
+) -> Response {
     if !authorised(&r, &h) {
         return deny(StatusCode::UNAUTHORIZED, "no");
     }
@@ -1451,7 +1686,10 @@ async fn preview_delete(State(r): State<Shared>, h: HeaderMap, Path(key): Path<S
     stop_preview(&r, &key).await;
     let _ = r
         .docker
-        .remove_volume(&pv_volume(&key), None::<bollard::query_parameters::RemoveVolumeOptions>)
+        .remove_volume(
+            &pv_volume(&key),
+            None::<bollard::query_parameters::RemoveVolumeOptions>,
+        )
         .await;
     Json(json!({ "ok": true })).into_response()
 }
@@ -1468,7 +1706,12 @@ async fn preview_log(State(r): State<Shared>, h: HeaderMap, Path(key): Path<Stri
     }
     let mut logs = r.docker.logs(
         &pv_container(&key),
-        Some(LogsOptions { stdout: true, stderr: true, tail: "300".into(), ..Default::default() }),
+        Some(LogsOptions {
+            stdout: true,
+            stderr: true,
+            tail: "300".into(),
+            ..Default::default()
+        }),
     );
     let mut log = Vec::new();
     while let Some(Ok(chunk)) = logs.next().await {
@@ -1518,7 +1761,12 @@ async fn reaper(r: Shared) {
     let mut tick = tokio::time::interval(Duration::from_secs(60));
     loop {
         tick.tick().await;
-        for p in preview_list(&r).await.unwrap_or_default().iter().filter(|p| p.running) {
+        for p in preview_list(&r)
+            .await
+            .unwrap_or_default()
+            .iter()
+            .filter(|p| p.running)
+        {
             let _ = join(&r, &pv_network(&p.key), &["preview", "pkg-proxy"]).await;
         }
         let Ok(all) = list(&r).await else { continue };
@@ -1572,7 +1820,10 @@ async fn main() {
             .collect(),
         checks: tokio::sync::Mutex::new(()),
         max_previews: env("MAX_PREVIEWS", "2").parse().unwrap_or(2),
-        preview_memory: env("PREVIEW_MEMORY_MB", "1024").parse::<i64>().unwrap_or(1024) * 1_048_576,
+        preview_memory: env("PREVIEW_MEMORY_MB", "1024")
+            .parse::<i64>()
+            .unwrap_or(1024)
+            * 1_048_576,
     });
     tokio::spawn(reaper(r.clone()));
     let app = Router::new()
@@ -1609,7 +1860,11 @@ mod tests {
         let ai = |token: &str, name: &str, f: &str| Ai {
             token: token.into(),
             model: Some(name.into()),
-            models: vec![AiModel { name: name.into(), formats: vec![f.into()], context: 128_000 }],
+            models: vec![AiModel {
+                name: name.into(),
+                formats: vec![f.into()],
+                context: 128_000,
+            }],
         };
         let t = "a".repeat(64);
         assert!(ai(&t, "deepseek/deepseek-flash", "anthropic").ok());
@@ -1620,8 +1875,14 @@ mod tests {
         assert!(!ai(&t, "x", "smtp").ok());
         assert!(!plain("a\nb", 60));
         let turn = |msg: &str, agent: &str, sid: &str| ChatTurn {
-            chat: 3, agent: agent.into(), message: msg.into(), model: "deepseek/deepseek-flash".into(),
-            session: sid.into(), rule: "Rule\nline two".into(), branch: "main".into(), born: 1_798_000_000,
+            chat: 3,
+            agent: agent.into(),
+            message: msg.into(),
+            model: "deepseek/deepseek-flash".into(),
+            session: sid.into(),
+            rule: "Rule\nline two".into(),
+            branch: "main".into(),
+            born: 1_798_000_000,
         };
         assert!(turn("Make the button\nbigger", "claude", "").ok());
         assert!(turn("hi", "opencode", "ses_9aZ-1").ok());
@@ -1631,12 +1892,28 @@ mod tests {
         assert!(!turn("hi", "claude", "x; rm -rf /").ok());
         assert_eq!(chat_dir(4), "/workspace/chats/4");
         assert!(preview_key("w12") && preview_key("r1"));
-        assert!(!preview_key("w") && !preview_key("x1") && !preview_key("w01") && !preview_key("w1a") && !preview_key("w-1"));
+        assert!(
+            !preview_key("w")
+                && !preview_key("x1")
+                && !preview_key("w01")
+                && !preview_key("w1a")
+                && !preview_key("w-1")
+        );
         assert_eq!(pv_alias("r5"), "pv-r5");
-        assert!(preview_ref("refs/previews/w12") && preview_ref("refs/reviews/3") && preview_ref("refs/heads/main"));
+        assert!(
+            preview_ref("refs/previews/w12")
+                && preview_ref("refs/reviews/3")
+                && preview_ref("refs/heads/main")
+        );
         assert!(preview_ref("refs/heads/feature/x-1"));
-        assert!(!preview_ref("refs/heads/") && !preview_ref("refs/heads/../x") && !preview_ref("refs/previews/r1"));
-        assert!(!preview_ref("refs/views/2") && !preview_ref("HEAD") && !preview_ref("refs/heads/a b"));
+        assert!(
+            !preview_ref("refs/heads/")
+                && !preview_ref("refs/heads/../x")
+                && !preview_ref("refs/previews/r1")
+        );
+        assert!(
+            !preview_ref("refs/views/2") && !preview_ref("HEAD") && !preview_ref("refs/heads/a b")
+        );
         assert!(!plain("", 60));
     }
 }

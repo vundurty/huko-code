@@ -45,7 +45,11 @@ fn db_err(e: rusqlite::Error) -> Err {
 
 /// A chat's title: the first line of its first message, cut at a word.
 pub fn title_of(message: &str) -> String {
-    let line = message.lines().map(str::trim).find(|l| !l.is_empty()).unwrap_or("New chat");
+    let line = message
+        .lines()
+        .map(str::trim)
+        .find(|l| !l.is_empty())
+        .unwrap_or("New chat");
     if line.chars().count() <= 60 {
         return line.to_string();
     }
@@ -72,9 +76,18 @@ fn agent_for(u: &crate::ai::Usable) -> Option<Agent> {
 
 /// The model (and its agent) a turn uses: the one asked for, else the
 /// chat's, else the person's default.
-fn pick_model(db: &Connection, user_id: i64, wanted: Option<&str>) -> Result<(String, Agent), String> {
+fn pick_model(
+    db: &Connection,
+    user_id: i64,
+    wanted: Option<&str>,
+) -> Result<(String, Agent), String> {
     let usable = crate::ai::usable_models(db, user_id).map_err(|e| e.to_string())?;
-    let ok = |n: &str| usable.iter().find(|u| u.name == n).and_then(|u| agent_for(u).map(|a| (u.name.clone(), a)));
+    let ok = |n: &str| {
+        usable
+            .iter()
+            .find(|u| u.name == n)
+            .and_then(|u| agent_for(u).map(|a| (u.name.clone(), a)))
+    };
     if let Some(w) = wanted {
         return ok(w).ok_or_else(|| format!("You can't use the model {w} for chats."));
     }
@@ -129,7 +142,8 @@ fn mine(db: &Connection, me: &Me, id: i64) -> Result<(Chat, crate::workspaces::O
         .map_err(db_err)?
         .filter(|c| c.user_id == me.id)
         .ok_or_else(|| err(StatusCode::NOT_FOUND, "No such chat."))?;
-    let o = crate::workspaces::may_use(db, c.workspace_id).map_err(|m| err(StatusCode::FORBIDDEN, &m))?;
+    let o = crate::workspaces::may_use(db, c.workspace_id)
+        .map_err(|m| err(StatusCode::FORBIDDEN, &m))?;
     Ok((c, o))
 }
 
@@ -157,8 +171,13 @@ fn clean_message(m: &str) -> Result<String, Err> {
     if m.is_empty() {
         return Err(err(StatusCode::BAD_REQUEST, "Write a message first."));
     }
-    if m.chars().count() > MAX_MESSAGE || m.chars().any(|c| c.is_control() && c != '\n' && c != '\t') {
-        return Err(err(StatusCode::BAD_REQUEST, "Keep the message under 20,000 characters, as plain text."));
+    if m.chars().count() > MAX_MESSAGE
+        || m.chars().any(|c| c.is_control() && c != '\n' && c != '\t')
+    {
+        return Err(err(
+            StatusCode::BAD_REQUEST,
+            "Keep the message under 20,000 characters, as plain text.",
+        ));
     }
     Ok(m)
 }
@@ -167,16 +186,23 @@ fn clean_message(m: &str) -> Result<String, Err> {
 pub async fn list(State(app): State<Shared>, me: Me, Path(project): Path<i64>) -> Res {
     let db = app.db();
     let (name, branch): (String, String) = db
-        .query_row("SELECT name, branch FROM projects WHERE id = ?1", params![project], |r| Ok((r.get(0)?, r.get(1)?)))
+        .query_row(
+            "SELECT name, branch FROM projects WHERE id = ?1",
+            params![project],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
         .optional()
         .map_err(db_err)?
         .ok_or_else(|| err(StatusCode::NOT_FOUND, "No such project."))?;
-    let o = crate::workspaces::may_have(&db, me.id, project).map_err(|m| err(StatusCode::FORBIDDEN, &m))?;
+    let o = crate::workspaces::may_have(&db, me.id, project)
+        .map_err(|m| err(StatusCode::FORBIDDEN, &m))?;
     let mut q = db
         .prepare("SELECT id, title, busy, updated FROM chats WHERE user_id = ?1 AND project_id = ?2 ORDER BY updated DESC")
         .map_err(db_err)?;
     let rows: Vec<(i64, String, bool, i64)> = q
-        .query_map(params![me.id, project], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))
+        .query_map(params![me.id, project], |r| {
+            Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
+        })
         .map_err(db_err)?
         .filter_map(Result::ok)
         .collect();
@@ -224,12 +250,18 @@ fn sees_nothing(db: &Connection, me: &Me, project: i64, o: &crate::workspaces::O
 }
 
 /// A new chat, with its first message.
-pub async fn create(State(app): State<Shared>, me: Me, Path(project): Path<i64>, Json(b): Json<MessageBody>) -> Res {
+pub async fn create(
+    State(app): State<Shared>,
+    me: Me,
+    Path(project): Path<i64>,
+    Json(b): Json<MessageBody>,
+) -> Res {
     let message = clean_message(&b.message)?;
     // Its workspace row (made if needed); the container starts with the turn.
     let ws = {
         let db = app.db();
-        let o = crate::workspaces::may_have(&db, me.id, project).map_err(|m| err(StatusCode::FORBIDDEN, &m))?;
+        let o = crate::workspaces::may_have(&db, me.id, project)
+            .map_err(|m| err(StatusCode::FORBIDDEN, &m))?;
         pick_model(&db, me.id, b.model.as_deref()).map_err(|m| err(StatusCode::CONFLICT, &m))?;
         if sees_nothing(&db, &me, project, &o) {
             return Err(err(StatusCode::CONFLICT, NOTHING));
@@ -240,7 +272,11 @@ pub async fn create(State(app): State<Shared>, me: Me, Path(project): Path<i64>,
         )
         .map_err(db_err)?;
         let ws: i64 = db
-            .query_row("SELECT id FROM workspaces WHERE project_id = ?1 AND user_id = ?2", params![project, me.id], |r| r.get(0))
+            .query_row(
+                "SELECT id FROM workspaces WHERE project_id = ?1 AND user_id = ?2",
+                params![project, me.id],
+                |r| r.get(0),
+            )
             .map_err(db_err)?;
         crate::workspaces::may_use(&db, ws).map_err(|m| err(StatusCode::CONFLICT, &m))?;
         ws
@@ -255,14 +291,21 @@ pub async fn create(State(app): State<Shared>, me: Me, Path(project): Path<i64>,
         db.last_insert_rowid()
     };
     if let Err(e) = start_turn(&app, &me, id, message, b.model).await {
-        let _ = app.db().execute("DELETE FROM chats WHERE id = ?1", params![id]);
+        let _ = app
+            .db()
+            .execute("DELETE FROM chats WHERE id = ?1", params![id]);
         return Err(e);
     }
     Ok(Json(json!({ "id": id })))
 }
 
 /// Another message in a chat.
-pub async fn send_message(State(app): State<Shared>, me: Me, Path(id): Path<i64>, Json(b): Json<MessageBody>) -> Res {
+pub async fn send_message(
+    State(app): State<Shared>,
+    me: Me,
+    Path(id): Path<i64>,
+    Json(b): Json<MessageBody>,
+) -> Res {
     let message = clean_message(&b.message)?;
     start_turn(&app, &me, id, message, b.model).await?;
     Ok(Json(json!({ "ok": true })))
@@ -270,12 +313,21 @@ pub async fn send_message(State(app): State<Shared>, me: Me, Path(id): Path<i64>
 
 /// Checks a turn may start, keeps the message and starts the turn in the
 /// background.
-async fn start_turn(app: &Shared, me: &Me, id: i64, message: String, model: Option<String>) -> Result<(), Err> {
+async fn start_turn(
+    app: &Shared,
+    me: &Me,
+    id: i64,
+    message: String,
+    model: Option<String>,
+) -> Result<(), Err> {
     let (chat, o, model, agent) = {
         let db = app.db();
         let (c, o) = mine(&db, me, id)?;
         if c.busy {
-            return Err(err(StatusCode::CONFLICT, "Still working on your last message. Wait for it, or stop it."));
+            return Err(err(
+                StatusCode::CONFLICT,
+                "Still working on your last message. Wait for it, or stop it.",
+            ));
         }
         let other: Option<String> = db
             .query_row(
@@ -288,14 +340,18 @@ async fn start_turn(app: &Shared, me: &Me, id: i64, message: String, model: Opti
         if let Some(t) = other {
             return Err(err(
                 StatusCode::CONFLICT,
-                &format!("Another chat on this project is working (\"{t}\"). Wait for it to finish, or stop it."),
+                &format!(
+                    "Another chat on this project is working (\"{t}\"). Wait for it to finish, or stop it."
+                ),
             ));
         }
         let wanted = model.as_deref().or(c.model.as_deref());
         let (model, agent) = match pick_model(&db, me.id, wanted) {
             Ok(p) => p,
             // The chat's old model may be gone: fall back to the default.
-            Err(_) if model.is_none() => pick_model(&db, me.id, None).map_err(|m| err(StatusCode::CONFLICT, &m))?,
+            Err(_) if model.is_none() => {
+                pick_model(&db, me.id, None).map_err(|m| err(StatusCode::CONFLICT, &m))?
+            }
             Err(m) => return Err(err(StatusCode::CONFLICT, &m)),
         };
         // A different agent can't continue the other one's session.
@@ -306,7 +362,9 @@ async fn start_turn(app: &Shared, me: &Me, id: i64, message: String, model: Opti
         )
         .map_err(db_err)?;
         item(&db, id, "me", &message);
-        let c = load(&db, id).map_err(db_err)?.ok_or_else(|| err(StatusCode::NOT_FOUND, "No such chat."))?;
+        let c = load(&db, id)
+            .map_err(db_err)?
+            .ok_or_else(|| err(StatusCode::NOT_FOUND, "No such chat."))?;
         (c, o, model, agent)
     };
     let app = app.clone();
@@ -316,25 +374,53 @@ async fn start_turn(app: &Shared, me: &Me, id: i64, message: String, model: Opti
         let outcome = turn(&app, &me, &chat, o.chat_only, &message, &model, agent).await;
         let db = app.db();
         match outcome {
-            Ok(steps) => item(&db, chat.id, "done", &json!({ "secs": started.elapsed().as_secs(), "steps": steps }).to_string()),
+            Ok(steps) => item(
+                &db,
+                chat.id,
+                "done",
+                &json!({ "secs": started.elapsed().as_secs(), "steps": steps }).to_string(),
+            ),
             Err(m) => item(&db, chat.id, "error", &m),
         }
-        let _ = db.execute("UPDATE chats SET busy = 0, updated = ?1 WHERE id = ?2", params![now(), chat.id]);
+        let _ = db.execute(
+            "UPDATE chats SET busy = 0, updated = ?1 WHERE id = ?2",
+            params![now(), chat.id],
+        );
     });
     Ok(())
 }
 
 /// Runs one turn: the workspace up, the agent's stream read into items.
 /// Returns how many steps it took, or what went wrong in plain words.
-async fn turn(app: &App, me: &Me, c: &Chat, chat_only: bool, message: &str, model: &str, agent: Agent) -> Result<u32, String> {
-    let runner = app.runner.as_ref().ok_or("Chats aren't set up on this server.")?;
+async fn turn(
+    app: &App,
+    me: &Me,
+    c: &Chat,
+    chat_only: bool,
+    message: &str,
+    model: &str,
+    agent: Agent,
+) -> Result<u32, String> {
+    let runner = app
+        .runner
+        .as_ref()
+        .ok_or("Chats aren't set up on this server.")?;
     let (ws, _) = crate::workspaces::start_for(app, me, c.project_id, true)
         .await
-        .map_err(|(_, Json(v))| v["error"].as_str().unwrap_or("The workspace didn't start.").to_string())?;
+        .map_err(|(_, Json(v))| {
+            v["error"]
+                .as_str()
+                .unwrap_or("The workspace didn't start.")
+                .to_string()
+        })?;
     wait_ready(app, ws).await?;
     let branch: String = app
         .db()
-        .query_row("SELECT branch FROM projects WHERE id = ?1", params![c.project_id], |r| r.get(0))
+        .query_row(
+            "SELECT branch FROM projects WHERE id = ?1",
+            params![c.project_id],
+            |r| r.get(0),
+        )
         .map_err(|e| e.to_string())?;
     let res = runner
         .chat(
@@ -365,13 +451,19 @@ async fn turn(app: &App, me: &Me, c: &Chat, chat_only: bool, message: &str, mode
                 && let Ok(v) = serde_json::from_str::<Value>(line)
                 && v["type"] == "huko_exit"
             {
-                exit = Some((v["code"].as_i64().unwrap_or(-1), v["stderr"].as_str().unwrap_or("").to_string()));
+                exit = Some((
+                    v["code"].as_i64().unwrap_or(-1),
+                    v["stderr"].as_str().unwrap_or("").to_string(),
+                ));
                 continue;
             }
             for ev in agent::events(agent, line, &dir) {
                 match ev {
                     Event::Session(s) if s.len() <= 120 => {
-                        let _ = app.db().execute("UPDATE chats SET session = ?1 WHERE id = ?2", params![s, c.id]);
+                        let _ = app.db().execute(
+                            "UPDATE chats SET session = ?1 WHERE id = ?2",
+                            params![s, c.id],
+                        );
                     }
                     Event::Text(t) => {
                         said = true;
@@ -421,7 +513,10 @@ async fn turn(app: &App, me: &Me, c: &Chat, chat_only: bool, message: &str, mode
 
 /// Waits (up to three minutes) for a just-started workspace to be ready.
 async fn wait_ready(app: &App, ws: i64) -> Result<(), String> {
-    let runner = app.runner.as_ref().ok_or("Chats aren't set up on this server.")?;
+    let runner = app
+        .runner
+        .as_ref()
+        .ok_or("Chats aren't set up on this server.")?;
     for _ in 0..90 {
         if let Ok(l) = runner.list().await
             && l.workspaces.iter().any(|w| w.id == ws && w.ready)
@@ -437,19 +532,33 @@ async fn wait_ready(app: &App, ws: i64) -> Result<(), String> {
 /// branch, hidden folders included (a superset of what the agent saw). Kept
 /// until main moves.
 async fn filter_index(app: &App, project: i64, branch: &str) -> Option<Arc<reply_filter::Index>> {
-    let sha = app.git.rev(project, &format!("refs/heads/{branch}")).await?;
-    if let Some((s, i)) = app.filter_cache.lock().unwrap_or_else(|p| p.into_inner()).get(&project)
+    let sha = app
+        .git
+        .rev(project, &format!("refs/heads/{branch}"))
+        .await?;
+    if let Some((s, i)) = app
+        .filter_cache
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .get(&project)
         && *s == sha
     {
         return Some(i.clone());
     }
-    let files = app.git.text_files(project, &sha, reply_filter::indexable, INDEX_BUDGET).await.ok()?;
+    let files = app
+        .git
+        .text_files(project, &sha, reply_filter::indexable, INDEX_BUDGET)
+        .await
+        .ok()?;
     let mut index = reply_filter::Index::new();
     for (path, text) in &files {
         index.add_file(path, text, false);
     }
     let index = Arc::new(index);
-    app.filter_cache.lock().unwrap_or_else(|p| p.into_inner()).insert(project, (sha, index.clone()));
+    app.filter_cache
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .insert(project, (sha, index.clone()));
     Some(index)
 }
 
@@ -460,7 +569,12 @@ pub struct After {
 }
 
 /// A chat and its items after `after`. Chat-only members never get steps.
-pub async fn get(State(app): State<Shared>, me: Me, Path(id): Path<i64>, Query(q): Query<After>) -> Res {
+pub async fn get(
+    State(app): State<Shared>,
+    me: Me,
+    Path(id): Path<i64>,
+    Query(q): Query<After>,
+) -> Res {
     let db = app.db();
     let (c, o) = mine(&db, &me, id)?;
     let mut s = db
@@ -477,12 +591,22 @@ pub async fn get(State(app): State<Shared>, me: Me, Path(id): Path<i64>, Query(q
     let since: Option<i64> = c
         .busy
         .then(|| {
-            db.query_row("SELECT max(created) FROM chat_items WHERE chat_id = ?1 AND kind = 'me'", params![id], |r| r.get(0))
-                .ok()
-                .flatten()
+            db.query_row(
+                "SELECT max(created) FROM chat_items WHERE chat_id = ?1 AND kind = 'me'",
+                params![id],
+                |r| r.get(0),
+            )
+            .ok()
+            .flatten()
         })
         .flatten();
-    let project: String = db.query_row("SELECT name FROM projects WHERE id = ?1", params![c.project_id], |r| r.get(0)).unwrap_or_default();
+    let project: String = db
+        .query_row(
+            "SELECT name FROM projects WHERE id = ?1",
+            params![c.project_id],
+            |r| r.get(0),
+        )
+        .unwrap_or_default();
     Ok(Json(json!({
         "id": c.id, "title": c.title, "project_id": c.project_id, "project": project, "workspace_id": c.workspace_id,
         "model": c.model, "agent": c.agent.as_deref().and_then(Agent::parse).map(|a| a.label()),
@@ -500,7 +624,10 @@ pub async fn stop(State(app): State<Shared>, me: Me, Path(id): Path<i64>) -> Res
     }
     let runner = crate::workspaces::runner(&app)?;
     runner
-        .call(&format!("/workspaces/{}/chat/{}/stop", c.workspace_id, c.id), Some(json!({})))
+        .call(
+            &format!("/workspaces/{}/chat/{}/stop", c.workspace_id, c.id),
+            Some(json!({})),
+        )
         .await
         .map_err(|m| err(StatusCode::BAD_GATEWAY, &m))?;
     Ok(Json(json!({ "ok": true })))
@@ -515,15 +642,33 @@ pub struct SendBody {
 }
 
 /// Sends the chat's work for review (or updates its open review).
-pub async fn send(State(app): State<Shared>, me: Me, Path(id): Path<i64>, Json(b): Json<SendBody>) -> Res {
+pub async fn send(
+    State(app): State<Shared>,
+    me: Me,
+    Path(id): Path<i64>,
+    Json(b): Json<SendBody>,
+) -> Res {
     let (c, _) = mine(&app.db(), &me, id)?;
     if c.busy {
-        return Err(err(StatusCode::CONFLICT, "Wait for the agent to finish first."));
+        return Err(err(
+            StatusCode::CONFLICT,
+            "Wait for the agent to finish first.",
+        ));
     }
-    let title = if b.title.trim().is_empty() { c.title.clone() } else { b.title };
+    let title = if b.title.trim().is_empty() {
+        c.title.clone()
+    } else {
+        b.title
+    };
     let title: String = title.chars().take(120).collect();
-    let r = crate::reviews::send_work(&app, &me, c.workspace_id, Some(c.id), &title, &b.body).await?;
-    audit(&app.db(), Some(&me.name), "Sent a chat for review", &c.title);
+    let r =
+        crate::reviews::send_work(&app, &me, c.workspace_id, Some(c.id), &title, &b.body).await?;
+    audit(
+        &app.db(),
+        Some(&me.name),
+        "Sent a chat for review",
+        &c.title,
+    );
     Ok(r)
 }
 
@@ -534,14 +679,23 @@ pub async fn preview(State(app): State<Shared>, me: Me, Path(id): Path<i64>) -> 
 }
 
 /// Renames a chat.
-pub async fn rename(State(app): State<Shared>, me: Me, Path(id): Path<i64>, Json(b): Json<SendBody>) -> Res {
+pub async fn rename(
+    State(app): State<Shared>,
+    me: Me,
+    Path(id): Path<i64>,
+    Json(b): Json<SendBody>,
+) -> Res {
     let db = app.db();
     mine(&db, &me, id)?;
     let t = b.title.trim();
     if t.is_empty() || t.chars().count() > 120 || t.chars().any(char::is_control) {
-        return Err(err(StatusCode::BAD_REQUEST, "Give it a title under 120 characters."));
+        return Err(err(
+            StatusCode::BAD_REQUEST,
+            "Give it a title under 120 characters.",
+        ));
     }
-    db.execute("UPDATE chats SET title = ?1 WHERE id = ?2", params![t, id]).map_err(db_err)?;
+    db.execute("UPDATE chats SET title = ?1 WHERE id = ?2", params![t, id])
+        .map_err(db_err)?;
     Ok(Json(json!({ "ok": true })))
 }
 
@@ -552,7 +706,12 @@ pub fn interrupted(db: &Connection) {
         .and_then(|mut s| s.query_map([], |r| r.get(0))?.collect())
         .unwrap_or_default();
     for id in ids {
-        item(db, id, "error", "The server restarted while this was working. Send your message again to carry on.");
+        item(
+            db,
+            id,
+            "error",
+            "The server restarted while this was working. Send your message again to carry on.",
+        );
     }
     let _ = db.execute("UPDATE chats SET busy = 0 WHERE busy = 1", []);
 }
@@ -563,7 +722,10 @@ mod tests {
 
     #[test]
     fn titles() {
-        assert_eq!(title_of("  \n Make the add button bigger\nand more"), "Make the add button bigger");
+        assert_eq!(
+            title_of("  \n Make the add button bigger\nand more"),
+            "Make the add button bigger"
+        );
         let long = "The add button is tiny on my phone, make it bigger and also show how many items there are";
         let t = title_of(long);
         assert!(t.ends_with('…') && t.chars().count() <= 61, "{t}");

@@ -53,14 +53,20 @@ pub fn dir() -> PathBuf {
 
 /// `code-20261223-031500-daily.hkcb`: only names Code makes are accepted.
 fn valid_name(n: &str) -> bool {
-    let Some(rest) = n.strip_prefix("code-").and_then(|r| r.strip_suffix(".hkcb")) else {
+    let Some(rest) = n
+        .strip_prefix("code-")
+        .and_then(|r| r.strip_suffix(".hkcb"))
+    else {
         return false;
     };
     let parts: Vec<&str> = rest.split('-').collect();
     parts.len() == 3
         && parts[0].len() == 8
         && parts[1].len() == 6
-        && parts[0].bytes().chain(parts[1].bytes()).all(|b| b.is_ascii_digit())
+        && parts[0]
+            .bytes()
+            .chain(parts[1].bytes())
+            .all(|b| b.is_ascii_digit())
         && ["daily", "asked", "update"].contains(&parts[2])
 }
 
@@ -79,7 +85,12 @@ fn stamp(t: i64) -> String {
     let d = doy - (153 * mp + 2) / 5 + 1;
     let m = if mp < 10 { mp + 3 } else { mp - 9 };
     let y = if m <= 2 { y + 1 } else { y };
-    format!("{y:04}{m:02}{d:02}-{:02}{:02}{:02}", secs / 3600, secs % 3600 / 60, secs % 60)
+    format!(
+        "{y:04}{m:02}{d:02}-{:02}{:02}{:02}",
+        secs / 3600,
+        secs % 3600 / 60,
+        secs % 60
+    )
 }
 
 fn nonce(prefix: &[u8; 16], n: u64) -> XNonce {
@@ -101,10 +112,20 @@ pub fn seal_stream(key: &[u8; 32], mut r: impl Read, mut w: impl Write) -> std::
     let mut n = 0u64;
     loop {
         // Read ahead one chunk so the last one is known when it's sealed.
-        let more = if have == CHUNK { fill(&mut r, &mut next)? } else { 0 };
+        let more = if have == CHUNK {
+            fill(&mut r, &mut next)?
+        } else {
+            0
+        };
         let last = more == 0;
         let ct = c
-            .encrypt(&nonce(&prefix, n), Payload { msg: &buf[..have], aad: &[last as u8] })
+            .encrypt(
+                &nonce(&prefix, n),
+                Payload {
+                    msg: &buf[..have],
+                    aad: &[last as u8],
+                },
+            )
             .map_err(|_| std::io::Error::other("encryption failed"))?;
         w.write_all(&(ct.len() as u32).to_be_bytes())?;
         w.write_all(&ct)?;
@@ -134,7 +155,8 @@ fn fill(r: &mut impl Read, buf: &mut [u8]) -> std::io::Result<usize> {
 pub fn open_stream(key: &[u8; 32], mut r: impl Read, mut w: impl Write) -> Result<(), String> {
     let c = XChaCha20Poly1305::new(key.into());
     let mut head = [0u8; 6 + 16];
-    r.read_exact(&mut head).map_err(|_| "That isn't a {c}ode backup.".to_string())?;
+    r.read_exact(&mut head)
+        .map_err(|_| "That isn't a {c}ode backup.".to_string())?;
     if &head[..6] != MAGIC {
         return Err("That isn't a {c}ode backup.".into());
     }
@@ -142,22 +164,37 @@ pub fn open_stream(key: &[u8; 32], mut r: impl Read, mut w: impl Write) -> Resul
     let mut n = 0u64;
     loop {
         let mut len = [0u8; 4];
-        r.read_exact(&mut len).map_err(|_| "The backup is cut short.".to_string())?;
+        r.read_exact(&mut len)
+            .map_err(|_| "The backup is cut short.".to_string())?;
         let len = u32::from_be_bytes(len) as usize;
         if len > CHUNK + 16 {
             return Err("The backup is damaged.".into());
         }
         let mut ct = vec![0u8; len];
-        r.read_exact(&mut ct).map_err(|_| "The backup is cut short.".to_string())?;
-        let opened = |last: u8| c.decrypt(&nonce(&prefix, n), Payload { msg: &ct, aad: &[last] }).ok();
-        let (pt, last) = match opened(0) {
-            Some(p) => (p, false),
-            None => match opened(1) {
-                Some(p) => (p, true),
-                None if n == 0 => return Err("This recovery key doesn't open that backup (or the backup was changed).".into()),
-                None => return Err("The backup is damaged.".into()),
-            },
+        r.read_exact(&mut ct)
+            .map_err(|_| "The backup is cut short.".to_string())?;
+        let opened = |last: u8| {
+            c.decrypt(
+                &nonce(&prefix, n),
+                Payload {
+                    msg: &ct,
+                    aad: &[last],
+                },
+            )
+            .ok()
         };
+        let (pt, last) =
+            match opened(0) {
+                Some(p) => (p, false),
+                None => match opened(1) {
+                    Some(p) => (p, true),
+                    None if n == 0 => return Err(
+                        "This recovery key doesn't open that backup (or the backup was changed)."
+                            .into(),
+                    ),
+                    None => return Err("The backup is damaged.".into()),
+                },
+            };
         w.write_all(&pt).map_err(|e| e.to_string())?;
         if last {
             let mut extra = [0u8; 1];
@@ -195,8 +232,18 @@ pub fn list() -> Vec<Info> {
                 .duration_since(std::time::UNIX_EPOCH)
                 .ok()?
                 .as_secs() as i64;
-            let kind = name.rsplit('-').next().unwrap_or("").trim_end_matches(".hkcb").to_string();
-            Some(Info { name, size: m.len(), at, kind })
+            let kind = name
+                .rsplit('-')
+                .next()
+                .unwrap_or("")
+                .trim_end_matches(".hkcb")
+                .to_string();
+            Some(Info {
+                name,
+                size: m.len(),
+                at,
+                kind,
+            })
         })
         .collect();
     out.sort_by(|a, b| b.name.cmp(&a.name));
@@ -206,9 +253,14 @@ pub fn list() -> Vec<Info> {
 fn prune() {
     use std::os::unix::fs::PermissionsExt;
     for b in list() {
-        let _ = std::fs::set_permissions(dir().join(&b.name), std::fs::Permissions::from_mode(0o600));
+        let _ =
+            std::fs::set_permissions(dir().join(&b.name), std::fs::Permissions::from_mode(0o600));
     }
-    for (kind, keep) in [("daily", KEEP_DAILY), ("asked", KEEP_ASKED), ("update", KEEP_UPDATE)] {
+    for (kind, keep) in [
+        ("daily", KEEP_DAILY),
+        ("asked", KEEP_ASKED),
+        ("update", KEEP_UPDATE),
+    ] {
         for old in list().into_iter().filter(|b| b.kind == kind).skip(keep) {
             let _ = std::fs::remove_file(dir().join(old.name));
         }
@@ -232,7 +284,9 @@ pub async fn make_from(
 ) -> Result<Info, String> {
     let lock = || db.lock().unwrap_or_else(|p| p.into_inner());
     let dir = dir();
-    tokio::fs::create_dir_all(&dir).await.map_err(|e| format!("The backups folder: {e}"))?;
+    tokio::fs::create_dir_all(&dir)
+        .await
+        .map_err(|e| format!("The backups folder: {e}"))?;
     let t = now();
     let name = format!("code-{}-{kind}.hkcb", stamp(t));
     // The API and update.sh may back up at once: their work files differ.
@@ -240,15 +294,26 @@ pub async fn make_from(
     let stage = dir.join(format!(".stage-{t}-{tag:08x}"));
     let part = dir.join(format!(".part-{t}-{tag:08x}"));
     let _ = tokio::fs::remove_dir_all(&stage).await;
-    tokio::fs::create_dir_all(&stage).await.map_err(|e| e.to_string())?;
+    tokio::fs::create_dir_all(&stage)
+        .await
+        .map_err(|e| e.to_string())?;
     let result = async {
         // A consistent copy of the database, while Code keeps running.
         let db_copy = stage.join("code.db");
         lock()
             .execute("VACUUM INTO ?1", params![db_copy.to_string_lossy()])
             .map_err(|e| format!("Copying the database: {e}"))?;
-        let mut args: Vec<String> = vec!["-czf".into(), "-".into(), "-C".into(), stage.to_string_lossy().into(), "code.db".into()];
-        let present: Vec<&str> = ["repos", "views"].into_iter().filter(|d| data.join(d).is_dir()).collect();
+        let mut args: Vec<String> = vec![
+            "-czf".into(),
+            "-".into(),
+            "-C".into(),
+            stage.to_string_lossy().into(),
+            "code.db".into(),
+        ];
+        let present: Vec<&str> = ["repos", "views"]
+            .into_iter()
+            .filter(|d| data.join(d).is_dir())
+            .collect();
         if !present.is_empty() {
             args.push("-C".into());
             args.push(data.to_string_lossy().into());
@@ -272,19 +337,29 @@ pub async fn make_from(
                 .map_err(|e| format!("tar: {e}"))?;
             let out = {
                 use std::os::unix::fs::OpenOptionsExt;
-                std::fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(&part2).map_err(|e| e.to_string())?
+                std::fs::OpenOptions::new()
+                    .write(true)
+                    .create_new(true)
+                    .mode(0o600)
+                    .open(&part2)
+                    .map_err(|e| e.to_string())?
             };
             let stdout = child.stdout.take().unwrap();
             seal_stream(&key, stdout, std::io::BufWriter::new(out)).map_err(|e| e.to_string())?;
             let res = child.wait_with_output().map_err(|e| e.to_string())?;
             if !res.status.success() {
-                return Err(format!("tar: {}", String::from_utf8_lossy(&res.stderr).trim()));
+                return Err(format!(
+                    "tar: {}",
+                    String::from_utf8_lossy(&res.stderr).trim()
+                ));
             }
             Ok(())
         })
         .await
         .map_err(|e| e.to_string())??;
-        tokio::fs::rename(&part, dir.join(&name)).await.map_err(|e| e.to_string())
+        tokio::fs::rename(&part, dir.join(&name))
+            .await
+            .map_err(|e| e.to_string())
     }
     .await;
     let _ = tokio::fs::remove_dir_all(&stage).await;
@@ -297,12 +372,19 @@ pub async fn make_from(
     }
     prune();
     let _ = crate::ai::set_setting(&lock(), "backup_error", None);
-    list().into_iter().find(|b| b.name == name).ok_or_else(|| "The backup didn't appear.".into())
+    list()
+        .into_iter()
+        .find(|b| b.name == name)
+        .ok_or_else(|| "The backup didn't appear.".into())
 }
 
 /// Called every minute: a daily backup when the newest is a day old.
 pub async fn due(app: &App) {
-    let newest = list().into_iter().find(|b| b.kind == "daily").map(|b| b.at).unwrap_or(0);
+    let newest = list()
+        .into_iter()
+        .find(|b| b.kind == "daily")
+        .map(|b| b.at)
+        .unwrap_or(0);
     // After a failure, wait an hour before trying again.
     let failed: i64 = crate::ai::setting(&app.db(), "backup_error")
         .and_then(|v| v.split(' ').next()?.parse().ok())
@@ -315,8 +397,10 @@ pub async fn due(app: &App) {
 
 pub async fn overview(State(app): State<Shared>, _: Owner) -> Json<Value> {
     let db = app.db();
-    let saved: Option<i64> = crate::ai::setting(&db, "recovery_key_at").and_then(|v| v.parse().ok());
-    let error = crate::ai::setting(&db, "backup_error").map(|v| v.split_once(' ').map(|(_, e)| e.to_string()).unwrap_or(v));
+    let saved: Option<i64> =
+        crate::ai::setting(&db, "recovery_key_at").and_then(|v| v.parse().ok());
+    let error = crate::ai::setting(&db, "backup_error")
+        .map(|v| v.split_once(' ').map(|(_, e)| e.to_string()).unwrap_or(v));
     Json(json!({
         "backups": list(),
         "recovery_key_at": saved,
@@ -328,16 +412,27 @@ pub async fn overview(State(app): State<Shared>, _: Owner) -> Json<Value> {
 }
 
 pub async fn make_now(State(app): State<Shared>, Owner(me): Owner) -> Result<Json<Value>, Err> {
-    let b = make(&app, "asked").await.map_err(|e| err(StatusCode::INTERNAL_SERVER_ERROR, &format!("The backup failed: {e}")))?;
+    let b = make(&app, "asked").await.map_err(|e| {
+        err(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            &format!("The backup failed: {e}"),
+        )
+    })?;
     audit(&app.db(), Some(&me.name), "Made a backup", &b.name);
     Ok(Json(json!(b)))
 }
 
-pub async fn download(State(app): State<Shared>, Owner(me): Owner, Path(name): Path<String>) -> Result<Response, Err> {
+pub async fn download(
+    State(app): State<Shared>,
+    Owner(me): Owner,
+    Path(name): Path<String>,
+) -> Result<Response, Err> {
     if !valid_name(&name) {
         return Err(err(StatusCode::NOT_FOUND, "No such backup."));
     }
-    let file = tokio::fs::File::open(dir().join(&name)).await.map_err(|_| err(StatusCode::NOT_FOUND, "No such backup."))?;
+    let file = tokio::fs::File::open(dir().join(&name))
+        .await
+        .map_err(|_| err(StatusCode::NOT_FOUND, "No such backup."))?;
     let size = file.metadata().await.map(|m| m.len()).unwrap_or(0);
     audit(&app.db(), Some(&me.name), "Downloaded a backup", &name);
     let stream = futures_util::stream::unfold(file, |mut f| async move {
@@ -354,7 +449,10 @@ pub async fn download(State(app): State<Shared>, Owner(me): Owner, Path(name): P
         [
             (header::CONTENT_TYPE, "application/octet-stream".to_string()),
             (header::CONTENT_LENGTH, size.to_string()),
-            (header::CONTENT_DISPOSITION, format!("attachment; filename=\"{name}\"")),
+            (
+                header::CONTENT_DISPOSITION,
+                format!("attachment; filename=\"{name}\""),
+            ),
             (header::CACHE_CONTROL, "no-store".to_string()),
         ],
         Body::from_stream(stream),
@@ -371,7 +469,11 @@ pub struct RecoveryBody {
 
 /// The recovery key, as a text file. Asks for the password again, and the
 /// two-step code when that's on: whoever has it and a backup has everything.
-pub async fn recovery_key(State(app): State<Shared>, Owner(me): Owner, Json(b): Json<RecoveryBody>) -> Response {
+pub async fn recovery_key(
+    State(app): State<Shared>,
+    Owner(me): Owner,
+    Json(b): Json<RecoveryBody>,
+) -> Response {
     if let Err(r) = crate::account::recheck(&app, &me, &b.password).await {
         return r;
     }
@@ -399,8 +501,14 @@ pub async fn recovery_key(State(app): State<Shared>, Owner(me): Owner, Json(b): 
     );
     (
         [
-            (header::CONTENT_TYPE, "text/plain; charset=utf-8".to_string()),
-            (header::CONTENT_DISPOSITION, "attachment; filename=\"huko-code-recovery-key.txt\"".to_string()),
+            (
+                header::CONTENT_TYPE,
+                "text/plain; charset=utf-8".to_string(),
+            ),
+            (
+                header::CONTENT_DISPOSITION,
+                "attachment; filename=\"huko-code-recovery-key.txt\"".to_string(),
+            ),
             (header::CACHE_CONTROL, "no-store".to_string()),
         ],
         text,
@@ -412,18 +520,31 @@ pub async fn recovery_key(State(app): State<Shared>, Owner(me): Owner, Json(b): 
 /// shell, while the API runs. Prints the file's name.
 pub async fn backup_cli() -> Result<String, String> {
     let data = PathBuf::from(std::env::var("DATA_DIR").unwrap_or_else(|_| "/data".into()));
-    let master_file = PathBuf::from(std::env::var("MASTER_KEY_FILE").unwrap_or_else(|_| "/keys/master.key".into()));
+    let master_file = PathBuf::from(
+        std::env::var("MASTER_KEY_FILE").unwrap_or_else(|_| "/keys/master.key".into()),
+    );
     let keys = std::env::var("DEPLOY_KEYS_DIR")
         .map(PathBuf::from)
-        .unwrap_or_else(|_| master_file.parent().map(|p| p.join("deploy")).unwrap_or_else(|| data.join("keys")));
+        .unwrap_or_else(|_| {
+            master_file
+                .parent()
+                .map(|p| p.join("deploy"))
+                .unwrap_or_else(|| data.join("keys"))
+        });
     if !master_file.is_file() {
         return Err("No master key: Code hasn't run on this server yet.".into());
     }
-    let vault = crate::vault::Vault::open(&master_file).map_err(|e| format!("The master key: {e}"))?;
+    let vault =
+        crate::vault::Vault::open(&master_file).map_err(|e| format!("The master key: {e}"))?;
     let db = crate::db::open(&data.join("code.db")).map_err(|e| format!("The database: {e}"))?;
     let db = std::sync::Mutex::new(db);
     let b = make_from(&db, &data, &keys, &vault, "update").await?;
-    audit(&db.lock().unwrap_or_else(|p| p.into_inner()), None, "Made a backup before an update", &b.name);
+    audit(
+        &db.lock().unwrap_or_else(|p| p.into_inner()),
+        None,
+        "Made a backup before an update",
+        &b.name,
+    );
     Ok(b.name)
 }
 
@@ -436,13 +557,20 @@ pub fn restore_cli(args: &[String]) -> Result<String, String> {
     let [backup, key_file] = args else {
         return Err("Usage: code-api restore <backup.hkcb> <recovery-key.txt>".into());
     };
-    let key_text = std::fs::read_to_string(key_file).map_err(|e| format!("The recovery key file: {e}"))?;
-    let master = crate::vault::Vault::parse_hex(&key_text).ok_or("No recovery key (64 hex characters) in that file.")?;
+    let key_text =
+        std::fs::read_to_string(key_file).map_err(|e| format!("The recovery key file: {e}"))?;
+    let master = crate::vault::Vault::parse_hex(&key_text)
+        .ok_or("No recovery key (64 hex characters) in that file.")?;
     let vault = crate::vault::Vault::from_key(&master);
     let key = vault.derive(LABEL);
     let data = PathBuf::from(std::env::var("DATA_DIR").unwrap_or_else(|_| "/data".into()));
-    let master_file = PathBuf::from(std::env::var("MASTER_KEY_FILE").unwrap_or_else(|_| "/keys/master.key".into()));
-    let keys_dir = master_file.parent().map(|p| p.join("deploy")).ok_or("MASTER_KEY_FILE has no folder")?;
+    let master_file = PathBuf::from(
+        std::env::var("MASTER_KEY_FILE").unwrap_or_else(|_| "/keys/master.key".into()),
+    );
+    let keys_dir = master_file
+        .parent()
+        .map(|p| p.join("deploy"))
+        .ok_or("MASTER_KEY_FILE has no folder")?;
     let t = now();
     let stage = data.join(format!(".restore-{t}"));
     std::fs::create_dir_all(&stage).map_err(|e| e.to_string())?;
@@ -462,7 +590,10 @@ pub fn restore_cli(args: &[String]) -> Result<String, String> {
         let out = tar.wait_with_output().map_err(|e| e.to_string())?;
         res?;
         if !out.status.success() {
-            return Err(format!("tar: {}", String::from_utf8_lossy(&out.stderr).trim()));
+            return Err(format!(
+                "tar: {}",
+                String::from_utf8_lossy(&out.stderr).trim()
+            ));
         }
         if !stage.join("code.db").is_file() {
             return Err("The backup has no database in it.".into());
@@ -480,16 +611,21 @@ pub fn restore_cli(args: &[String]) -> Result<String, String> {
     for name in ["code.db", "code.db-wal", "code.db-shm", "repos", "views"] {
         let from = data.join(name);
         if from.exists() {
-            std::fs::rename(&from, aside.join(name)).map_err(|e| format!("Moving {name} aside: {e}"))?;
+            std::fs::rename(&from, aside.join(name))
+                .map_err(|e| format!("Moving {name} aside: {e}"))?;
         }
     }
     for name in ["code.db", "repos", "views"] {
         let from = stage.join(name);
         if from.exists() {
-            std::fs::rename(&from, data.join(name)).map_err(|e| format!("Putting {name} back: {e}"))?;
+            std::fs::rename(&from, data.join(name))
+                .map_err(|e| format!("Putting {name} back: {e}"))?;
         }
     }
-    let keys_aside = master_file.parent().unwrap().join(format!("before-restore-{}", stamp(t)));
+    let keys_aside = master_file
+        .parent()
+        .unwrap()
+        .join(format!("before-restore-{}", stamp(t)));
     std::fs::create_dir_all(&keys_aside).map_err(|e| e.to_string())?;
     if keys_dir.exists() {
         move_dir(&keys_dir, &keys_aside.join("deploy"))?;
@@ -500,7 +636,8 @@ pub fn restore_cli(args: &[String]) -> Result<String, String> {
     if master_file.exists() {
         std::fs::copy(&master_file, keys_aside.join("master.key")).map_err(|e| e.to_string())?;
     }
-    std::fs::write(&master_file, vault.export_hex()).map_err(|e| format!("Writing the master key: {e}"))?;
+    std::fs::write(&master_file, vault.export_hex())
+        .map_err(|e| format!("Writing the master key: {e}"))?;
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
@@ -509,7 +646,11 @@ pub fn restore_cli(args: &[String]) -> Result<String, String> {
     }
     let _ = std::fs::remove_dir_all(&stage);
     let old_db = aside.join("code.db");
-    after_restore(&data.join("code.db"), old_db.is_file().then_some(old_db.as_path()), &stamp(t))?;
+    after_restore(
+        &data.join("code.db"),
+        old_db.is_file().then_some(old_db.as_path()),
+        &stamp(t),
+    )?;
     Ok(format!(
         "Restored. Everyone signs in again. What was here before is in {} and {} (delete them once Code works).",
         aside.display(),
@@ -533,9 +674,15 @@ pub fn after_restore(db: &FsPath, old: Option<&FsPath>, when: &str) -> Result<()
                 .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
                 .collect::<rusqlite::Result<_>>()?;
             for (name, seq) in seqs {
-                let n = c.execute("UPDATE main.sqlite_sequence SET seq = max(seq, ?2) WHERE name = ?1", params![name, seq])?;
+                let n = c.execute(
+                    "UPDATE main.sqlite_sequence SET seq = max(seq, ?2) WHERE name = ?1",
+                    params![name, seq],
+                )?;
                 if n == 0 {
-                    c.execute("INSERT INTO main.sqlite_sequence (name, seq) VALUES (?1, ?2)", params![name, seq])?;
+                    c.execute(
+                        "INSERT INTO main.sqlite_sequence (name, seq) VALUES (?1, ?2)",
+                        params![name, seq],
+                    )?;
                 }
             }
             c.execute("DETACH DATABASE old", [])?;
@@ -550,7 +697,12 @@ pub fn after_restore(db: &FsPath, old: Option<&FsPath>, when: &str) -> Result<()
                 c.execute(&format!("DELETE FROM {t}"), [])?;
             }
         }
-        audit(&c, None, "Restored from a backup", &format!("at {when} UTC; everyone signs in again"));
+        audit(
+            &c,
+            None,
+            "Restored from a backup",
+            &format!("at {when} UTC; everyone signs in again"),
+        );
         Ok(())
     };
     run().map_err(|e| format!("Preparing the restored database: {e}"))
@@ -615,9 +767,19 @@ mod tests {
         after_restore(&backup, Some(&current), "x").unwrap();
         let c = crate::db::open(&backup).unwrap();
         c.execute("DELETE FROM workspaces", []).unwrap();
-        c.execute("INSERT INTO workspaces (project_id, user_id, created) VALUES (1, 1, 0)", []).unwrap();
-        assert_eq!(c.last_insert_rowid(), 10, "a new workspace must not reuse 4..9");
-        let n: i64 = c.query_row("SELECT count(*) FROM sessions", [], |r| r.get(0)).unwrap();
+        c.execute(
+            "INSERT INTO workspaces (project_id, user_id, created) VALUES (1, 1, 0)",
+            [],
+        )
+        .unwrap();
+        assert_eq!(
+            c.last_insert_rowid(),
+            10,
+            "a new workspace must not reuse 4..9"
+        );
+        let n: i64 = c
+            .query_row("SELECT count(*) FROM sessions", [], |r| r.get(0))
+            .unwrap();
         assert_eq!(n, 0);
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -629,7 +791,10 @@ mod tests {
             let data: Vec<u8> = (0..size).map(|i| (i * 31 % 251) as u8).collect();
             let mut sealed = Vec::new();
             seal_stream(&key, &data[..], &mut sealed).unwrap();
-            assert!(!sealed.windows(16).any(|w| size >= 16 && w == &data[..16]), "plaintext visible");
+            assert!(
+                !sealed.windows(16).any(|w| size >= 16 && w == &data[..16]),
+                "plaintext visible"
+            );
             let mut out = Vec::new();
             open_stream(&key, &sealed[..], &mut out).unwrap();
             assert_eq!(out, data, "size {size}");
@@ -638,7 +803,10 @@ mod tests {
             // Cut short at any chunk boundary or inside one.
             for cut in [sealed.len() - 1, sealed.len() / 2, 23] {
                 if cut < sealed.len() {
-                    assert!(open_stream(&key, &sealed[..cut], &mut Vec::new()).is_err(), "cut {cut} of size {size}");
+                    assert!(
+                        open_stream(&key, &sealed[..cut], &mut Vec::new()).is_err(),
+                        "cut {cut} of size {size}"
+                    );
                 }
             }
             // One bit changed.

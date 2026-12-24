@@ -247,7 +247,8 @@ fn drop_response_header(name: &HeaderName) -> bool {
 
 fn error(status: StatusCode, kind: &str, message: &str) -> Response {
     // Same shape as API errors, so the agent reports them sensibly.
-    let body = json!({ "type": "error", "error": { "type": kind, "message": message } }).to_string();
+    let body =
+        json!({ "type": "error", "error": { "type": kind, "message": message } }).to_string();
     (status, [(header::CONTENT_TYPE, "application/json")], body).into_response()
 }
 
@@ -346,7 +347,11 @@ async fn forward(State(state): State<Arc<AppState>>, req: Request) -> Response {
             Some(door) => via_api(&state, &door, token, req).await,
             None => {
                 tracing::warn!(%method, %path, "refused: unknown session token");
-                error(StatusCode::UNAUTHORIZED, "authentication_error", "unknown session")
+                error(
+                    StatusCode::UNAUTHORIZED,
+                    "authentication_error",
+                    "unknown session",
+                )
             }
         };
     };
@@ -480,7 +485,12 @@ async fn ask_api(
         .timeout(std::time::Duration::from_secs(10))
         .send()
         .await
-        .map_err(|_| (StatusCode::BAD_GATEWAY, "Code's console isn't answering.".to_string()))?;
+        .map_err(|_| {
+            (
+                StatusCode::BAD_GATEWAY,
+                "Code's console isn't answering.".to_string(),
+            )
+        })?;
     let status = StatusCode::from_u16(res.status().as_u16()).unwrap_or(StatusCode::BAD_GATEWAY);
     let v: Value = res.json().await.unwrap_or(Value::Null);
     if status.is_success() {
@@ -501,7 +511,11 @@ async fn via_api(state: &Arc<AppState>, door: &ApiDoor, token: String, req: Requ
     // The models list, in the asker's format.
     if method == Method::GET {
         let anthropic = req.headers().contains_key("anthropic-version");
-        let wire = if anthropic { Wire::Anthropic } else { Wire::Chat };
+        let wire = if anthropic {
+            Wire::Anthropic
+        } else {
+            Wire::Chat
+        };
         let v = match ask_api(client, door, &token, None, wire).await {
             Ok(v) => v,
             Err((s, m)) => return error(s, kind_of(s), &m),
@@ -514,28 +528,50 @@ async fn via_api(state: &Arc<AppState>, door: &ApiDoor, token: String, req: Requ
                 json!({ "id": id, "object": "model", "created": 0, "owned_by": "code" })
             }
         };
-        let list: Vec<Value> = v["models"].as_array().map(|a| a.iter().map(item).collect()).unwrap_or_default();
+        let list: Vec<Value> = v["models"]
+            .as_array()
+            .map(|a| a.iter().map(item).collect())
+            .unwrap_or_default();
         let body = match path.strip_prefix("/v1/models/") {
             Some(id) => match list.into_iter().find(|m| m["id"] == id) {
                 Some(m) => m,
                 None => return error(StatusCode::NOT_FOUND, "not_found_error", "no such model"),
             },
-            None if anthropic => json!({ "data": list, "has_more": false, "first_id": null, "last_id": null }),
+            None if anthropic => {
+                json!({ "data": list, "has_more": false, "first_id": null, "last_id": null })
+            }
             None => json!({ "object": "list", "data": list }),
         };
-        return (StatusCode::OK, [(header::CONTENT_TYPE, "application/json")], body.to_string()).into_response();
+        return (
+            StatusCode::OK,
+            [(header::CONTENT_TYPE, "application/json")],
+            body.to_string(),
+        )
+            .into_response();
     }
 
     let wire = Wire::of_path(&path).expect("allowed() only lets agent paths through");
     let (parts, body) = req.into_parts();
     let Ok(body) = to_bytes(body, MAX_BODY_BYTES).await else {
-        return error(StatusCode::PAYLOAD_TOO_LARGE, "request_too_large", "body too large");
+        return error(
+            StatusCode::PAYLOAD_TOO_LARGE,
+            "request_too_large",
+            "body too large",
+        );
     };
     let Ok(Value::Object(mut obj)) = serde_json::from_slice(&body) else {
-        return error(StatusCode::BAD_REQUEST, "invalid_request_error", "body is not a JSON object");
+        return error(
+            StatusCode::BAD_REQUEST,
+            "invalid_request_error",
+            "body is not a JSON object",
+        );
     };
     let Some(model) = obj.get("model").and_then(Value::as_str).map(str::to_owned) else {
-        return error(StatusCode::BAD_REQUEST, "invalid_request_error", "model missing");
+        return error(
+            StatusCode::BAD_REQUEST,
+            "invalid_request_error",
+            "model missing",
+        );
     };
     let v = match ask_api(client, door, &token, Some(&model), wire).await {
         Ok(v) => v,
@@ -545,7 +581,11 @@ async fn via_api(state: &Arc<AppState>, door: &ApiDoor, token: String, req: Requ
         }
     };
     let (Some(base), Some(upstream)) = (v["base"].as_str(), v["upstream"].as_str()) else {
-        return error(StatusCode::BAD_GATEWAY, "api_error", "the console gave no route");
+        return error(
+            StatusCode::BAD_GATEWAY,
+            "api_error",
+            "the console gave no route",
+        );
     };
     obj.insert("model".into(), upstream.into());
     // Streaming chat answers only say what they used when asked to.
@@ -556,7 +596,11 @@ async fn via_api(state: &Arc<AppState>, door: &ApiDoor, token: String, req: Requ
         }
     }
     let Ok(body) = serde_json::to_vec(&obj) else {
-        return error(StatusCode::BAD_REQUEST, "invalid_request_error", "body is not a JSON object");
+        return error(
+            StatusCode::BAD_REQUEST,
+            "invalid_request_error",
+            "body is not a JSON object",
+        );
     };
 
     // Anthropic bases end before /v1; OpenAI bases include their version.
@@ -576,7 +620,10 @@ async fn via_api(state: &Arc<AppState>, door: &ApiDoor, token: String, req: Requ
         }
     }
     if let Some(key) = v["key"].as_str() {
-        let (Ok(mut x), Ok(mut b)) = (HeaderValue::from_str(key), HeaderValue::from_str(&format!("Bearer {key}"))) else {
+        let (Ok(mut x), Ok(mut b)) = (
+            HeaderValue::from_str(key),
+            HeaderValue::from_str(&format!("Bearer {key}")),
+        ) else {
             return error(StatusCode::INTERNAL_SERVER_ERROR, "api_error", "bad key");
         };
         x.set_sensitive(true);
@@ -595,7 +642,11 @@ async fn via_api(state: &Arc<AppState>, door: &ApiDoor, token: String, req: Requ
         Ok(r) => r,
         Err(e) => {
             tracing::error!(user = %who, %model, %url, error = %e, "upstream unreachable");
-            return error(StatusCode::BAD_GATEWAY, "api_error", "the AI provider is unreachable");
+            return error(
+                StatusCode::BAD_GATEWAY,
+                "api_error",
+                "the AI provider is unreachable",
+            );
         }
     };
     let status = upstream_res.status();
@@ -625,9 +676,13 @@ async fn via_api(state: &Arc<AppState>, door: &ApiDoor, token: String, req: Requ
         scanner: Scanner::new(wire, sse),
         report,
     };
-    response
-        .body(Body::from_stream(tap))
-        .unwrap_or_else(|_| error(StatusCode::BAD_GATEWAY, "api_error", "bad upstream response"))
+    response.body(Body::from_stream(tap)).unwrap_or_else(|_| {
+        error(
+            StatusCode::BAD_GATEWAY,
+            "api_error",
+            "bad upstream response",
+        )
+    })
 }
 
 struct Report {
@@ -667,7 +722,9 @@ impl Drop for Tap {
         if !tokens.any() {
             return;
         }
-        let Ok(rt) = tokio::runtime::Handle::try_current() else { return };
+        let Ok(rt) = tokio::runtime::Handle::try_current() else {
+            return;
+        };
         rt.spawn(async move {
             let sent = r
                 .client

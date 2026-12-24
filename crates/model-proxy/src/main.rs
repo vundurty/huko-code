@@ -121,7 +121,10 @@ async fn main() {
     let api = match (env::var("CODE_API"), env::var("PROXY_TOKEN")) {
         (Ok(url), Ok(token)) if !url.is_empty() => {
             assert!(token.len() >= 24, "PROXY_TOKEN is too short");
-            Some(ApiDoor { url: url.trim_end_matches('/').into(), token })
+            Some(ApiDoor {
+                url: url.trim_end_matches('/').into(),
+                token,
+            })
         }
         _ => None,
     };

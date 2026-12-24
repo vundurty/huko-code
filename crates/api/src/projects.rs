@@ -152,14 +152,28 @@ pub async fn add(State(app): State<Shared>, Owner(me): Owner, Json(b): Json<AddB
             .map_err(|e| e.to_string())?;
         app.git.clone(&key, &repo, id).await?;
         let branch = b.branch.trim();
-        if app.git.rev(id, &format!("refs/heads/{branch}")).await.is_none() {
+        if app
+            .git
+            .rev(id, &format!("refs/heads/{branch}"))
+            .await
+            .is_none()
+        {
             let have = app.git.branches(id).await;
             if !have.is_empty() {
-                return Err(format!("GitHub has no branch called {branch}. It has: {}.", have.join(", ")));
+                return Err(format!(
+                    "GitHub has no branch called {branch}. It has: {}.",
+                    have.join(", ")
+                ));
             }
             // An empty repository: give it a first commit to work from.
             app.git
-                .first_commit(id, branch, name, &me.name, &format!("{}@users.code.local", me.username))
+                .first_commit(
+                    id,
+                    branch,
+                    name,
+                    &me.name,
+                    &format!("{}@users.code.local", me.username),
+                )
                 .await?;
         }
         app.git.tree(id, branch).await.map(|_| ())

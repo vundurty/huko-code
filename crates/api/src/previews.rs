@@ -58,7 +58,11 @@ pub enum Kind {
 impl Kind {
     pub fn parse(key: &str) -> Option<Kind> {
         let (k, n) = key.split_at_checked(1)?;
-        if n.is_empty() || n.len() > 12 || n.starts_with('0') || !n.bytes().all(|b| b.is_ascii_digit()) {
+        if n.is_empty()
+            || n.len() > 12
+            || n.starts_with('0')
+            || !n.bytes().all(|b| b.is_ascii_digit())
+        {
             return None;
         }
         let n: i64 = n.parse().ok()?;
@@ -107,9 +111,11 @@ fn may_see(db: &Connection, user_id: i64, kind: Kind) -> Result<Seen, String> {
     let (project_id, title) = match kind {
         Kind::Work(ws) => {
             let row: Option<(i64, i64)> = db
-                .query_row("SELECT user_id, project_id FROM workspaces WHERE id = ?1", params![ws], |r| {
-                    Ok((r.get(0)?, r.get(1)?))
-                })
+                .query_row(
+                    "SELECT user_id, project_id FROM workspaces WHERE id = ?1",
+                    params![ws],
+                    |r| Ok((r.get(0)?, r.get(1)?)),
+                )
                 .optional()
                 .map_err(|e| e.to_string())?;
             let Some((_, pid)) = row.filter(|(uid, _)| *uid == user_id) else {
@@ -120,9 +126,11 @@ fn may_see(db: &Connection, user_id: i64, kind: Kind) -> Result<Seen, String> {
         }
         Kind::Chat(id) => {
             let row: Option<(i64, i64, i64, String)> = db
-                .query_row("SELECT user_id, project_id, workspace_id, title FROM chats WHERE id = ?1", params![id], |r| {
-                    Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?))
-                })
+                .query_row(
+                    "SELECT user_id, project_id, workspace_id, title FROM chats WHERE id = ?1",
+                    params![id],
+                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+                )
                 .optional()
                 .map_err(|e| e.to_string())?;
             let Some((_, pid, ws, title)) = row.filter(|(uid, ..)| *uid == user_id) else {
@@ -144,7 +152,11 @@ fn may_see(db: &Connection, user_id: i64, kind: Kind) -> Result<Seen, String> {
                 return Err("No such preview.".into());
             };
             let owner: bool = db
-                .query_row("SELECT owner FROM users WHERE id = ?1", params![user_id], |r| r.get(0))
+                .query_row(
+                    "SELECT owner FROM users WHERE id = ?1",
+                    params![user_id],
+                    |r| r.get(0),
+                )
                 .unwrap_or(false);
             let rights = crate::reviews::rights(db, user_id, owner, pid);
             let author = author == Some(user_id) && crate::reviews::on_project(db, user_id, pid);
@@ -158,7 +170,13 @@ fn may_see(db: &Connection, user_id: i64, kind: Kind) -> Result<Seen, String> {
         }
     };
     let (project, command, port) = project_preview(db, project_id).ok_or("No such project.")?;
-    Ok(Seen { project_id, project, title, command, port })
+    Ok(Seen {
+        project_id,
+        project,
+        title,
+        command,
+        port,
+    })
 }
 
 fn seen(app: &App, me: &Me, kind: Kind) -> Result<Seen, Err> {
@@ -185,7 +203,10 @@ struct List {
 }
 
 async fn list(app: &App) -> Result<List, String> {
-    let r = app.runner.as_ref().ok_or("Previews aren't set up on this server.")?;
+    let r = app
+        .runner
+        .as_ref()
+        .ok_or("Previews aren't set up on this server.")?;
     let v = r.call("/previews", None).await?;
     serde_json::from_value(v).map_err(|e| e.to_string())
 }
@@ -198,7 +219,12 @@ fn touch(app: &App, key: &str) {
 }
 
 fn last_seen(app: &App, key: &str) -> i64 {
-    app.preview_seen.lock().unwrap_or_else(|p| p.into_inner()).get(key).copied().unwrap_or(0)
+    app.preview_seen
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .get(key)
+        .copied()
+        .unwrap_or(0)
 }
 
 /// Starts a preview of `commit` (at `git_ref`), unless it already shows the
@@ -212,20 +238,29 @@ async fn run(app: &App, kind: Kind, seen: &Seen, git_ref: &str, commit: &str) ->
         ));
     };
     let key = kind.key();
-    let l = list(app).await.map_err(|m| err(StatusCode::BAD_GATEWAY, &m))?;
+    let l = list(app)
+        .await
+        .map_err(|m| err(StatusCode::BAD_GATEWAY, &m))?;
     if let Some(p) = l.previews.iter().find(|p| p.key == key && p.running)
         && crate::git::valid_sha(&p.commit)
-        && app.git.tree_of(seen.project_id, &p.commit).await == app.git.tree_of(seen.project_id, commit).await
+        && app.git.tree_of(seen.project_id, &p.commit).await
+            == app.git.tree_of(seen.project_id, commit).await
     {
         touch(app, &key);
         return Ok(false);
     }
-    let mut others: Vec<&Status> = l.previews.iter().filter(|p| p.running && p.key != key).collect();
+    let mut others: Vec<&Status> = l
+        .previews
+        .iter()
+        .filter(|p| p.running && p.key != key)
+        .collect();
     others.sort_by_key(|p| last_seen(app, &p.key).max(p.started));
     let over = (others.len() + 1).saturating_sub(l.max.max(1));
     for p in others.into_iter().take(over) {
         eprintln!("stopping preview {} to make room", p.key);
-        let _ = runner.call(&format!("/previews/{}/stop", p.key), Some(json!({}))).await;
+        let _ = runner
+            .call(&format!("/previews/{}/stop", p.key), Some(json!({})))
+            .await;
     }
     runner
         .call(
@@ -264,10 +299,18 @@ async fn of_work(app: &App, me: &Me, ws: i64, chat: Option<i64>) -> Res {
     let (view, branch) = {
         let db = app.db();
         let view: bool = db
-            .query_row("SELECT view FROM workspaces WHERE id = ?1", params![ws], |r| r.get(0))
+            .query_row(
+                "SELECT view FROM workspaces WHERE id = ?1",
+                params![ws],
+                |r| r.get(0),
+            )
             .map_err(db_err)?;
         let branch: String = db
-            .query_row("SELECT branch FROM projects WHERE id = ?1", params![s.project_id], |r| r.get(0))
+            .query_row(
+                "SELECT branch FROM projects WHERE id = ?1",
+                params![s.project_id],
+                |r| r.get(0),
+            )
             .map_err(db_err)?;
         (view, branch)
     };
@@ -278,11 +321,12 @@ async fn of_work(app: &App, me: &Me, ws: i64, chat: Option<i64>) -> Res {
     let (git_ref, commit) = if bundle.is_empty() {
         // Nothing beyond what the server has: the branch as it is.
         let main = format!("refs/heads/{branch}");
-        let sha = app
-            .git
-            .rev(s.project_id, &main)
-            .await
-            .ok_or_else(|| err(StatusCode::CONFLICT, "The project has no commits to preview yet."))?;
+        let sha = app.git.rev(s.project_id, &main).await.ok_or_else(|| {
+            err(
+                StatusCode::CONFLICT,
+                "The project has no commits to preview yet.",
+            )
+        })?;
         (main, sha)
     } else {
         let _lock = app.git_lock.lock().await;
@@ -299,8 +343,18 @@ async fn of_work(app: &App, me: &Me, ws: i64, chat: Option<i64>) -> Res {
                     .git
                     .rev(s.project_id, &format!("refs/heads/{branch}"))
                     .await
-                    .ok_or_else(|| err(StatusCode::CONFLICT, "The project has no commits to preview yet."))?,
-                Err(m) => return Err(err(StatusCode::UNPROCESSABLE_ENTITY, &m.replace("sent", "previewed"))),
+                    .ok_or_else(|| {
+                        err(
+                            StatusCode::CONFLICT,
+                            "The project has no commits to preview yet.",
+                        )
+                    })?,
+                Err(m) => {
+                    return Err(err(
+                        StatusCode::UNPROCESSABLE_ENTITY,
+                        &m.replace("sent", "previewed"),
+                    ));
+                }
             }
         } else {
             head
@@ -314,7 +368,12 @@ async fn of_work(app: &App, me: &Me, ws: i64, chat: Option<i64>) -> Res {
     };
     let started = run(app, kind, &s, &git_ref, &commit).await?;
     if started {
-        audit(&app.db(), Some(&me.name), "Started a preview of their work", &format!("{}: {}", s.project, s.title));
+        audit(
+            &app.db(),
+            Some(&me.name),
+            "Started a preview of their work",
+            &format!("{}: {}", s.project, s.title),
+        );
     }
     Ok(Json(json!({ "key": kind.key(), "restarted": started })))
 }
@@ -325,11 +384,18 @@ pub async fn of_review(State(app): State<Shared>, me: Me, Path(id): Path<i64>) -
     let s = seen(&app, &me, kind)?;
     let head: String = app
         .db()
-        .query_row("SELECT head FROM reviews WHERE id = ?1", params![id], |r| r.get(0))
+        .query_row("SELECT head FROM reviews WHERE id = ?1", params![id], |r| {
+            r.get(0)
+        })
         .map_err(db_err)?;
     let started = run(&app, kind, &s, &format!("refs/reviews/{id}"), &head).await?;
     if started {
-        audit(&app.db(), Some(&me.name), "Started a preview of a review", &format!("{}: {}", s.project, s.title));
+        audit(
+            &app.db(),
+            Some(&me.name),
+            "Started a preview of a review",
+            &format!("{}: {}", s.project, s.title),
+        );
     }
     Ok(Json(json!({ "key": kind.key(), "restarted": started })))
 }
@@ -339,7 +405,9 @@ pub async fn get(State(app): State<Shared>, me: Me, Path(key): Path<String>) -> 
     let kind = Kind::parse(&key).ok_or_else(|| err(StatusCode::NOT_FOUND, "No such preview."))?;
     let s = seen(&app, &me, kind)?;
     let runner = crate::workspaces::runner(&app)?;
-    let l = list(&app).await.map_err(|m| err(StatusCode::BAD_GATEWAY, &m))?;
+    let l = list(&app)
+        .await
+        .map_err(|m| err(StatusCode::BAD_GATEWAY, &m))?;
     let st = l.previews.into_iter().find(|p| p.key == key);
     let log = match &st {
         Some(_) => runner
@@ -376,7 +444,9 @@ pub async fn open(State(app): State<Shared>, me: Me, Path(key): Path<String>) ->
         t.insert(hash_token(&ticket), (me.id, key.clone(), n + TICKET_SECS));
     }
     touch(&app, &key);
-    Ok(Json(json!({ "url": format!("https://{}/_huko/open?k={key}&t={ticket}", app.preview_host) })))
+    Ok(Json(
+        json!({ "url": format!("https://{}/_huko/open?k={key}&t={ticket}", app.preview_host) }),
+    ))
 }
 
 pub async fn stop(State(app): State<Shared>, me: Me, Path(key): Path<String>) -> Res {
@@ -387,7 +457,12 @@ pub async fn stop(State(app): State<Shared>, me: Me, Path(key): Path<String>) ->
         .call(&format!("/previews/{key}/stop"), Some(json!({})))
         .await
         .map_err(|m| err(StatusCode::BAD_GATEWAY, &m))?;
-    audit(&app.db(), Some(&me.name), "Stopped a preview", &format!("{}: {}", s.project, s.title));
+    audit(
+        &app.db(),
+        Some(&me.name),
+        "Stopped a preview",
+        &format!("{}: {}", s.project, s.title),
+    );
     Ok(Json(json!({ "ok": true })))
 }
 
@@ -408,11 +483,17 @@ pub async fn set_settings(
 ) -> Res {
     let c = b.command.trim().replace('\r', "");
     if c.len() > 2000 || c.contains('\0') {
-        return Err(err(StatusCode::BAD_REQUEST, "Keep the command under 2000 characters."));
+        return Err(err(
+            StatusCode::BAD_REQUEST,
+            "Keep the command under 2000 characters.",
+        ));
     }
     let port = b.port.unwrap_or(DEFAULT_PORT);
     if !(1024..=65535).contains(&port) {
-        return Err(err(StatusCode::BAD_REQUEST, "Pick a port from 1024 to 65535."));
+        return Err(err(
+            StatusCode::BAD_REQUEST,
+            "Pick a port from 1024 to 65535.",
+        ));
     }
     let db = app.db();
     let n = db
@@ -425,15 +506,33 @@ pub async fn set_settings(
         return Err(err(StatusCode::NOT_FOUND, "No such project."));
     }
     let name: String = db
-        .query_row("SELECT name FROM projects WHERE id = ?1", params![project], |r| r.get(0))
+        .query_row(
+            "SELECT name FROM projects WHERE id = ?1",
+            params![project],
+            |r| r.get(0),
+        )
         .unwrap_or_default();
-    audit(&db, Some(&me.name), if c.is_empty() { "Turned previews off" } else { "Set the preview command" }, &name);
+    audit(
+        &db,
+        Some(&me.name),
+        if c.is_empty() {
+            "Turned previews off"
+        } else {
+            "Set the preview command"
+        },
+        &name,
+    );
     Ok(Json(json!({ "ok": true })))
 }
 
 /// A small page for the preview site, in place of the app.
 fn page(code: StatusCode, title: &str, text: &str, console: &str) -> Response {
-    let esc = |s: &str| s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;");
+    let esc = |s: &str| {
+        s.replace('&', "&amp;")
+            .replace('<', "&lt;")
+            .replace('>', "&gt;")
+            .replace('"', "&quot;")
+    };
     let html = format!(
         "<!doctype html><meta charset=utf-8><meta name=viewport content=\"width=device-width,initial-scale=1\"><title>{t}</title>\
          <style>body{{font:15px/1.5 system-ui,sans-serif;display:grid;place-items:center;min-height:90vh;margin:0;padding:1rem;color:#111;background:#fafafa}}\
@@ -443,19 +542,39 @@ fn page(code: StatusCode, title: &str, text: &str, console: &str) -> Response {
         x = esc(text),
         c = esc(console),
     );
-    (code, [(header::CONTENT_TYPE, "text/html; charset=utf-8"), (header::CACHE_CONTROL, "no-store")], html).into_response()
+    (
+        code,
+        [
+            (header::CONTENT_TYPE, "text/html; charset=utf-8"),
+            (header::CACHE_CONTROL, "no-store"),
+        ],
+        html,
+    )
+        .into_response()
 }
 
 /// Caddy asks this before every request to the preview site.
 pub async fn auth(State(app): State<Shared>, headers: HeaderMap) -> Response {
-    let uri = headers.get("x-forwarded-uri").and_then(|v| v.to_str().ok()).unwrap_or("/").to_string();
+    let uri = headers
+        .get("x-forwarded-uri")
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("/")
+        .to_string();
     let console = format!("https://{}/", app.host);
 
     // The one-time link: swap the ticket for a cookie naming this preview.
     if let Some(query) = uri.strip_prefix("/_huko/open?") {
-        let q: HashMap<&str, &str> = query.split('&').filter_map(|kv| kv.split_once('=')).collect();
+        let q: HashMap<&str, &str> = query
+            .split('&')
+            .filter_map(|kv| kv.split_once('='))
+            .collect();
         let (Some(k), Some(t)) = (q.get("k"), q.get("t")) else {
-            return page(StatusCode::BAD_REQUEST, "That link isn't complete", "Open the preview from Code.", &console);
+            return page(
+                StatusCode::BAD_REQUEST,
+                "That link isn't complete",
+                "Open the preview from Code.",
+                &console,
+            );
         };
         let found = app
             .pv_tickets
@@ -464,15 +583,35 @@ pub async fn auth(State(app): State<Shared>, headers: HeaderMap) -> Response {
             .remove(&hash_token(t))
             .filter(|(_, key, exp)| key == k && *exp > now());
         let Some((user_id, key, _)) = found else {
-            return page(StatusCode::FORBIDDEN, "That link has expired", "Open the preview again from Code.", &console);
+            return page(
+                StatusCode::FORBIDDEN,
+                "That link has expired",
+                "Open the preview again from Code.",
+                &console,
+            );
         };
         let token = random_token();
         let _ = app.db().execute(
             "INSERT INTO pv_sessions (token, user_id, key, expires) VALUES (?1, ?2, ?3, ?4)",
-            params![hash_token(&token), user_id, key, now() + COOKIE_DAYS * 86400],
+            params![
+                hash_token(&token),
+                user_id,
+                key,
+                now() + COOKIE_DAYS * 86400
+            ],
         );
-        let cookie = format!("__Host-hp={token}; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age={}", COOKIE_DAYS * 86400);
-        return (StatusCode::FOUND, [(header::SET_COOKIE, cookie), (header::LOCATION, "/".to_string())]).into_response();
+        let cookie = format!(
+            "__Host-hp={token}; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age={}",
+            COOKIE_DAYS * 86400
+        );
+        return (
+            StatusCode::FOUND,
+            [
+                (header::SET_COOKIE, cookie),
+                (header::LOCATION, "/".to_string()),
+            ],
+        )
+            .into_response();
     }
 
     let session = pv_session(&app, &headers);
@@ -491,7 +630,9 @@ pub async fn auth(State(app): State<Shared>, headers: HeaderMap) -> Response {
                 Some(Err(m)) => m,
                 _ => "Open a preview from Code first.".to_string(),
             };
-            let is_page = headers.get("x-forwarded-method").is_some_and(|m| m == "GET")
+            let is_page = headers
+                .get("x-forwarded-method")
+                .is_some_and(|m| m == "GET")
                 && !headers.contains_key(header::UPGRADE);
             if is_page {
                 page(StatusCode::FORBIDDEN, "No preview here", &why, &console)
@@ -528,20 +669,34 @@ pub async fn reconcile(app: &App) {
     let Ok(l) = list(app).await else { return };
     let n = now();
     for p in l.previews {
-        let Some(kind) = Kind::parse(&p.key) else { continue };
+        let Some(kind) = Kind::parse(&p.key) else {
+            continue;
+        };
         let gone = {
             let db = app.db();
             match kind {
                 Kind::Work(ws) => !db
-                    .query_row("SELECT EXISTS (SELECT 1 FROM workspaces WHERE id = ?1)", params![ws], |r| r.get(0))
+                    .query_row(
+                        "SELECT EXISTS (SELECT 1 FROM workspaces WHERE id = ?1)",
+                        params![ws],
+                        |r| r.get(0),
+                    )
                     .unwrap_or(true),
                 Kind::Review(id) => db
-                    .query_row("SELECT state FROM reviews WHERE id = ?1", params![id], |r| r.get::<_, String>(0))
+                    .query_row(
+                        "SELECT state FROM reviews WHERE id = ?1",
+                        params![id],
+                        |r| r.get::<_, String>(0),
+                    )
                     .optional()
                     .unwrap_or(Some("open".into()))
                     .is_none_or(|s| s != "open"),
                 Kind::Chat(id) => !db
-                    .query_row("SELECT EXISTS (SELECT 1 FROM chats WHERE id = ?1)", params![id], |r| r.get(0))
+                    .query_row(
+                        "SELECT EXISTS (SELECT 1 FROM chats WHERE id = ?1)",
+                        params![id],
+                        |r| r.get(0),
+                    )
                     .unwrap_or(true),
             }
         };
@@ -550,7 +705,11 @@ pub async fn reconcile(app: &App) {
             match kind {
                 Kind::Work(ws) => crate::workspaces::may_use(&db, ws).is_ok(),
                 Kind::Chat(id) => db
-                    .query_row("SELECT workspace_id FROM chats WHERE id = ?1", params![id], |r| r.get::<_, i64>(0))
+                    .query_row(
+                        "SELECT workspace_id FROM chats WHERE id = ?1",
+                        params![id],
+                        |r| r.get::<_, i64>(0),
+                    )
                     .is_ok_and(|ws| crate::workspaces::may_use(&db, ws).is_ok()),
                 Kind::Review(_) => true,
             }
@@ -558,17 +717,23 @@ pub async fn reconcile(app: &App) {
         let idle = n - last_seen(app, &p.key).max(p.started) > IDLE_SECS;
         let what = if gone {
             Some("delete")
-        } else if (p.container && !p.running && n - p.started > IDLE_SECS) || (p.running && (idle || !allowed())) {
+        } else if (p.container && !p.running && n - p.started > IDLE_SECS)
+            || (p.running && (idle || !allowed()))
+        {
             Some("stop")
         } else {
             None
         };
         if let Some(what) = what {
             eprintln!("preview {}: {what}", p.key);
-            let _ = runner.call(&format!("/previews/{}/{what}", p.key), Some(json!({}))).await;
+            let _ = runner
+                .call(&format!("/previews/{}/{what}", p.key), Some(json!({})))
+                .await;
         }
     }
-    let _ = app.db().execute("DELETE FROM pv_sessions WHERE expires < ?1", params![n]);
+    let _ = app
+        .db()
+        .execute("DELETE FROM pv_sessions WHERE expires < ?1", params![n]);
 }
 
 #[cfg(test)]
@@ -581,7 +746,17 @@ mod tests {
         assert_eq!(Kind::parse("r3"), Some(Kind::Review(3)));
         assert_eq!(Kind::Review(3).key(), "r3");
         assert_eq!(Kind::parse("c7"), Some(Kind::Chat(7)));
-        for bad in ["", "w", "x1", "w01", "w1a", "w-1", "r 1", "wé", "w1234567890123"] {
+        for bad in [
+            "",
+            "w",
+            "x1",
+            "w01",
+            "w1a",
+            "w-1",
+            "r 1",
+            "wé",
+            "w1234567890123",
+        ] {
             assert_eq!(Kind::parse(bad), None, "{bad}");
         }
     }
@@ -596,7 +771,10 @@ mod tests {
         )
         .unwrap();
         let role = |b: &str| -> i64 {
-            db.query_row("SELECT id FROM roles WHERE builtin = ?1", params![b], |r| r.get(0)).unwrap()
+            db.query_row("SELECT id FROM roles WHERE builtin = ?1", params![b], |r| {
+                r.get(0)
+            })
+            .unwrap()
         };
         db.execute(
             "INSERT INTO members (project_id, user_id, role_id) VALUES (1, 2, ?1), (1, 3, ?1), (1, 4, ?2)",
@@ -612,18 +790,26 @@ mod tests {
         let ok = |u: i64, k: Kind| may_see(&db, u, k).is_ok();
         // Your work: only you.
         assert!(ok(2, Kind::Work(10)));
-        assert!(!ok(1, Kind::Work(10)), "not even the owner opens someone's work preview");
+        assert!(
+            !ok(1, Kind::Work(10)),
+            "not even the owner opens someone's work preview"
+        );
         assert!(!ok(3, Kind::Work(10)));
         // A review: its author and people who see reviews.
         assert!(ok(2, Kind::Review(5)));
         assert!(ok(1, Kind::Review(5)));
-        assert!(!ok(3, Kind::Review(5)), "another developer with folder rules doesn't see it");
+        assert!(
+            !ok(3, Kind::Review(5)),
+            "another developer with folder rules doesn't see it"
+        );
         assert!(!ok(4, Kind::Review(5)));
         assert_eq!(may_see(&db, 1, Kind::Review(5)).unwrap().port, DEFAULT_PORT);
-        db.execute("UPDATE reviews SET state = 'merged' WHERE id = 5", []).unwrap();
+        db.execute("UPDATE reviews SET state = 'merged' WHERE id = 5", [])
+            .unwrap();
         assert!(!ok(1, Kind::Review(5)), "merged reviews have no preview");
         // The author leaves the project: their work preview goes with them.
-        db.execute("DELETE FROM members WHERE user_id = 2", []).unwrap();
+        db.execute("DELETE FROM members WHERE user_id = 2", [])
+            .unwrap();
         assert!(!ok(2, Kind::Work(10)));
     }
 }

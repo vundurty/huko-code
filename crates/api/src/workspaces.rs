@@ -100,13 +100,15 @@ impl Runner {
     /// Runs "send for review" in workspace N and returns the git bundle it
     /// made, or why not in plain words.
     pub async fn bundle(&self, id: i64, title: &str, chat: Option<i64>) -> Result<Vec<u8>, String> {
-        self.collect(id, json!({ "title": title, "chat": chat })).await
+        self.collect(id, json!({ "title": title, "chat": chat }))
+            .await
     }
 
     /// A snapshot of workspace N (or one of its chats) for a preview,
     /// nothing committed there. Empty when it has nothing the server lacks.
     pub async fn snapshot(&self, id: i64, chat: Option<i64>) -> Result<Vec<u8>, String> {
-        self.collect(id, json!({ "preview": true, "chat": chat })).await
+        self.collect(id, json!({ "preview": true, "chat": chat }))
+            .await
     }
 
     async fn collect(&self, id: i64, body: Value) -> Result<Vec<u8>, String> {
@@ -149,7 +151,10 @@ impl Runner {
             return Ok(res);
         }
         let v: Value = res.json().await.unwrap_or(Value::Null);
-        Err(v["error"].as_str().unwrap_or("The workspace runner refused.").to_string())
+        Err(v["error"]
+            .as_str()
+            .unwrap_or("The workspace runner refused.")
+            .to_string())
     }
 
     /// Runs a review's checks and waits for the result (a check may first
@@ -169,7 +174,10 @@ impl Runner {
         if ok {
             Ok(v)
         } else {
-            Err(v["error"].as_str().unwrap_or("The workspace runner refused.").to_string())
+            Err(v["error"]
+                .as_str()
+                .unwrap_or("The workspace runner refused.")
+                .to_string())
         }
     }
 
@@ -226,7 +234,12 @@ pub fn may_have(db: &Connection, user_id: i64, project_id: i64) -> Result<Open, 
         )
         .map_err(|_| "No such person.".to_string())?;
     if owner {
-        return Ok(Open { files: true, view: false, editor: true, chat_only: false });
+        return Ok(Open {
+            files: true,
+            view: false,
+            editor: true,
+            chat_only: false,
+        });
     }
     let switches: Option<String> = db
         .query_row(
@@ -244,12 +257,22 @@ pub fn may_have(db: &Connection, user_id: i64, project_id: i64) -> Result<Open, 
     // Chat-only agents work on the person's folder view, whatever else the
     // role says (user, 2026-12-23).
     if s.chat_only {
-        return Ok(Open { files: false, view: true, editor: false, chat_only: true });
+        return Ok(Open {
+            files: false,
+            view: true,
+            editor: false,
+            chat_only: true,
+        });
     }
     if !s.editor {
         return Err("Your role on this project doesn't include the editor.".into());
     }
-    Ok(Open { files: s.files, view: !s.see_all, editor: true, chat_only: false })
+    Ok(Open {
+        files: s.files,
+        view: !s.see_all,
+        editor: true,
+        chat_only: false,
+    })
 }
 
 /// Whether a workspace may be used now: its person may open the project, and
@@ -314,7 +337,12 @@ pub async fn open(
 /// Makes sure my workspace on a project is running, starting it if needed,
 /// and returns its id and the project's name. `chat`: for a chat (chat-only
 /// members may), not VS Code (needs the editor).
-pub async fn start_for(app: &App, me: &Me, project_id: i64, chat: bool) -> Result<(i64, String), Err> {
+pub async fn start_for(
+    app: &App,
+    me: &Me,
+    project_id: i64,
+    chat: bool,
+) -> Result<(i64, String), Err> {
     let runner = runner(app)?;
     let (id, o, project, branch) = {
         let db = app.db();
@@ -327,15 +355,23 @@ pub async fn start_for(app: &App, me: &Me, project_id: i64, chat: bool) -> Resul
             .optional()
             .map_err(db_err)?
             .ok_or_else(|| err(StatusCode::NOT_FOUND, "No such project."))?;
-        let o = if chat { may_have(&db, me.id, project_id) } else { may_open(&db, me.id, project_id) }
-            .map_err(|m| err(StatusCode::FORBIDDEN, &m))?;
+        let o = if chat {
+            may_have(&db, me.id, project_id)
+        } else {
+            may_open(&db, me.id, project_id)
+        }
+        .map_err(|m| err(StatusCode::FORBIDDEN, &m))?;
         let id = ensure(&db, me.id, project_id, o.view).map_err(db_err)?;
         may_use(&db, id).map_err(|m| err(StatusCode::CONFLICT, &m))?;
         (id, o, project, branch)
     };
     // Already running: leave it be. A new AI token now would end the one
     // the running workspace holds.
-    if runner.list().await.is_ok_and(|l| l.workspaces.iter().any(|w| w.id == id && w.running)) {
+    if runner
+        .list()
+        .await
+        .is_ok_and(|l| l.workspaces.iter().any(|w| w.id == id && w.running))
+    {
         return Ok((id, project));
     }
     // A new AI token each start; the old one ends here.
@@ -347,11 +383,18 @@ pub async fn start_for(app: &App, me: &Me, project_id: i64, chat: bool) -> Resul
         let sha = crate::views::refresh(app, project_id, me.id)
             .await
             .map_err(|m| err(StatusCode::BAD_GATEWAY, &m))?;
-        let paths = app.git.paths(project_id, &sha).await.map_err(|m| err(StatusCode::BAD_GATEWAY, &m))?;
+        let paths = app
+            .git
+            .paths(project_id, &sha)
+            .await
+            .map_err(|m| err(StatusCode::BAD_GATEWAY, &m))?;
         let access = crate::views::access(&app.db(), me.id, project_id)
             .ok_or_else(|| err(StatusCode::FORBIDDEN, "You aren't on this project."))?;
         let (include, exclude) = access.readonly_globs(&paths);
-        (Some(me.id), json!({ "include": include, "exclude": exclude }))
+        (
+            Some(me.id),
+            json!({ "include": include, "exclude": exclude }),
+        )
     } else {
         (None, Value::Null)
     };
@@ -461,10 +504,16 @@ pub async fn reset(
         .call(&format!("/workspaces/{id}/delete"), Some(json!({})))
         .await
         .map_err(|m| err(StatusCode::BAD_GATEWAY, &m))?;
-    let _ = runner.call(&format!("/previews/w{id}/delete"), Some(json!({}))).await;
+    let _ = runner
+        .call(&format!("/previews/w{id}/delete"), Some(json!({})))
+        .await;
     let pid: Option<i64> = app
         .db()
-        .query_row("SELECT project_id FROM workspaces WHERE id = ?1", params![id], |r| r.get(0))
+        .query_row(
+            "SELECT project_id FROM workspaces WHERE id = ?1",
+            params![id],
+            |r| r.get(0),
+        )
         .ok();
     if let Some(pid) = pid {
         let _one = app.views_lock.lock().await;
@@ -602,11 +651,20 @@ pub async fn reconcile(app: &App) {
     let Ok(l) = runner.list().await else { return };
     // A workspace that isn't running has no use for an AI token. Tokens from
     // the last two minutes are left alone: their workspace may still be starting.
-    let running: Vec<String> = l.workspaces.iter().filter(|w| w.running).map(|w| w.id.to_string()).collect();
+    let running: Vec<String> = l
+        .workspaces
+        .iter()
+        .filter(|w| w.running)
+        .map(|w| w.id.to_string())
+        .collect();
     let _ = app.db().execute(
         &format!(
             "DELETE FROM ai_tokens WHERE created < ?1 AND workspace_id NOT IN ({})",
-            if running.is_empty() { "0".into() } else { running.join(",") }
+            if running.is_empty() {
+                "0".into()
+            } else {
+                running.join(",")
+            }
         ),
         params![now() - 120],
     );
@@ -671,16 +729,33 @@ mod tests {
             params![role("maintainer"), role("developer")],
         )
         .unwrap();
-        let full = Open { files: true, view: false, editor: true, chat_only: false };
+        let full = Open {
+            files: true,
+            view: false,
+            editor: true,
+            chat_only: false,
+        };
         assert_eq!(may_open(&db, 1, 1), Ok(full));
         assert_eq!(may_open(&db, 2, 1), Ok(full));
         // Developers see only some folders by default: they work from a view.
         assert_eq!(may_open(&db, 3, 1).map(|o| o.view), Ok(true));
         assert!(may_open(&db, 4, 1).is_err());
         // Chat-only: a workspace for chats, from a view, but no editor.
-        db.execute("INSERT INTO members (project_id, user_id, role_id) VALUES (1, 4, ?1)", params![role("chat-only")]).unwrap();
+        db.execute(
+            "INSERT INTO members (project_id, user_id, role_id) VALUES (1, 4, ?1)",
+            params![role("chat-only")],
+        )
+        .unwrap();
         assert!(may_open(&db, 4, 1).is_err());
-        assert_eq!(may_have(&db, 4, 1), Ok(Open { files: false, view: true, editor: false, chat_only: true }));
+        assert_eq!(
+            may_have(&db, 4, 1),
+            Ok(Open {
+                files: false,
+                view: true,
+                editor: false,
+                chat_only: true
+            })
+        );
         let c = ensure(&db, 4, 1, true).unwrap();
         assert!(may_use(&db, c).is_ok_and(|o| !o.editor));
         let a = ensure(&db, 2, 1, false).unwrap();
@@ -689,7 +764,11 @@ mod tests {
         // Made from a view, used as a maintainer: start fresh.
         let d = ensure(&db, 3, 1, true).unwrap();
         assert!(may_use(&db, d).is_ok());
-        db.execute("UPDATE members SET role_id = ?1 WHERE user_id = 3", params![role("maintainer")]).unwrap();
+        db.execute(
+            "UPDATE members SET role_id = ?1 WHERE user_id = 3",
+            params![role("maintainer")],
+        )
+        .unwrap();
         assert_eq!(may_use(&db, d), Err(CHANGED.to_string()));
     }
 }

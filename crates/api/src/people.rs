@@ -133,11 +133,7 @@ pub async fn create_invite(
 /// A fresh link for an invite not used yet. Only a hash of each link is
 /// kept, so the old one can't be shown again: it stops working instead, and
 /// the invite gets its full days again.
-pub async fn renew_invite(
-    State(app): State<Shared>,
-    Owner(me): Owner,
-    Path(id): Path<i64>,
-) -> Res {
+pub async fn renew_invite(State(app): State<Shared>, Owner(me): Owner, Path(id): Path<i64>) -> Res {
     let db = app.db();
     let token = random_token();
     let t = now();
@@ -150,10 +146,15 @@ pub async fn renew_invite(
         .optional()
         .map_err(db_err)?;
     let Some(name) = name else {
-        return Err(err(StatusCode::NOT_FOUND, "That invite is gone (used or cancelled)."));
+        return Err(err(
+            StatusCode::NOT_FOUND,
+            "That invite is gone (used or cancelled).",
+        ));
     };
     audit(&db, Some(&me.name), "Made a new invite link", &name);
-    Ok(Json(json!({ "token": token, "days": INVITE_DAYS, "name": name })))
+    Ok(Json(
+        json!({ "token": token, "days": INVITE_DAYS, "name": name }),
+    ))
 }
 
 pub async fn cancel_invite(

@@ -8,9 +8,9 @@
 //! `<data>/setup_code`; only someone with access to the server can read it.
 
 mod account;
-mod ai;
 #[allow(dead_code)]
 mod agent;
+mod ai;
 mod auth;
 mod backups;
 mod chats;
@@ -162,10 +162,18 @@ async fn main() {
     }
     // Deploy keys sit with the master key, on the keys volume.
     let master_file = std::path::PathBuf::from(env("MASTER_KEY_FILE", "/keys/master.key"));
-    let keys_dir = std::env::var("DEPLOY_KEYS_DIR").map(std::path::PathBuf::from).unwrap_or_else(|_| {
-        master_file.parent().map(|p| p.join("deploy")).unwrap_or_else(|| data.join("keys"))
-    });
-    let git = git::Git { data: data.clone(), keys: keys_dir };
+    let keys_dir = std::env::var("DEPLOY_KEYS_DIR")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|_| {
+            master_file
+                .parent()
+                .map(|p| p.join("deploy"))
+                .unwrap_or_else(|| data.join("keys"))
+        });
+    let git = git::Git {
+        data: data.clone(),
+        keys: keys_dir,
+    };
     git.prepare().await.expect("the data folder");
     let app = Arc::new(App {
         db: Mutex::new(db),
@@ -179,8 +187,11 @@ async fn main() {
         runner: workspaces::Runner::from_env(),
         ws_host: env("WS_HOST", "ws.localhost"),
         ws_tickets: Mutex::new(Default::default()),
-        vault: vault::Vault::open(std::path::Path::new(&env("MASTER_KEY_FILE", "/keys/master.key")))
-            .expect("the master key file"),
+        vault: vault::Vault::open(std::path::Path::new(&env(
+            "MASTER_KEY_FILE",
+            "/keys/master.key",
+        )))
+        .expect("the master key file"),
         http: reqwest::Client::builder()
             .timeout(Duration::from_secs(20))
             .build()
@@ -341,13 +352,19 @@ async fn main() {
         )
         .route("/ai/providers/{id}/test", post(ai::test_provider))
         .route("/ai/providers/{id}/models", post(ai::add_models))
-        .route("/ai/models/{id}", put(ai::edit_model).delete(ai::remove_model))
+        .route(
+            "/ai/models/{id}",
+            put(ai::edit_model).delete(ai::remove_model),
+        )
         .route("/ai/settings", put(ai::settings))
         .route("/ai/me", put(ai::my_model))
         .route("/people/{id}/budget", put(ai::set_budget))
         .route("/spend", get(ai::spend))
         .fallback(|| async { err(StatusCode::NOT_FOUND, "No such API.") })
-        .layer(axum::middleware::from_fn_with_state(app.clone(), console_only))
+        .layer(axum::middleware::from_fn_with_state(
+            app.clone(),
+            console_only,
+        ))
         .with_state(app.clone());
 
     // The model proxy's own door, on the private `keys` network: never
@@ -358,10 +375,14 @@ async fn main() {
             .route("/usage", post(ai::usage))
             .with_state(app.clone());
         let addr = env("LISTEN_INTERNAL", "0.0.0.0:8091");
-        let listener = tokio::net::TcpListener::bind(&addr).await.expect("bind internal");
+        let listener = tokio::net::TcpListener::bind(&addr)
+            .await
+            .expect("bind internal");
         eprintln!("code-api: model proxy door on {addr}");
         tokio::spawn(async move {
-            axum::serve(listener, internal).await.expect("serve internal");
+            axum::serve(listener, internal)
+                .await
+                .expect("serve internal");
         });
     }
     let router = Router::new().nest("/api", api).fallback_service(site);

@@ -103,8 +103,12 @@ pub fn from_console(method: &axum::http::Method, headers: &HeaderMap, host: &str
     match get("origin") {
         None => true,
         Some(o) => {
-            let authority = o.strip_prefix("https://").or_else(|| o.strip_prefix("http://"));
-            authority.is_some_and(|a| a == host || a.strip_prefix(host).is_some_and(|p| p.starts_with(':')))
+            let authority = o
+                .strip_prefix("https://")
+                .or_else(|| o.strip_prefix("http://"));
+            authority.is_some_and(|a| {
+                a == host || a.strip_prefix(host).is_some_and(|p| p.starts_with(':'))
+            })
         }
     }
 }
@@ -140,17 +144,61 @@ mod tests {
         };
         let host = "code.example.com";
         let post = Method::POST;
-        assert!(from_console(&post, &h(&[("origin", "https://code.example.com"), ("sec-fetch-site", "same-origin")]), host));
-        assert!(from_console(&post, &h(&[]), host), "curl and scripts send neither");
-        assert!(from_console(&post, &h(&[("origin", "https://code.example.com:8443")]), host));
+        assert!(from_console(
+            &post,
+            &h(&[
+                ("origin", "https://code.example.com"),
+                ("sec-fetch-site", "same-origin")
+            ]),
+            host
+        ));
+        assert!(
+            from_console(&post, &h(&[]), host),
+            "curl and scripts send neither"
+        );
+        assert!(from_console(
+            &post,
+            &h(&[("origin", "https://code.example.com:8443")]),
+            host
+        ));
         // A preview or workspace on a sibling address: same site, other origin.
-        assert!(!from_console(&post, &h(&[("origin", "https://preview.example.com"), ("sec-fetch-site", "same-site")]), host));
-        assert!(!from_console(&post, &h(&[("origin", "https://preview.example.com")]), host));
-        assert!(!from_console(&post, &h(&[("sec-fetch-site", "same-site")]), host));
+        assert!(!from_console(
+            &post,
+            &h(&[
+                ("origin", "https://preview.example.com"),
+                ("sec-fetch-site", "same-site")
+            ]),
+            host
+        ));
+        assert!(!from_console(
+            &post,
+            &h(&[("origin", "https://preview.example.com")]),
+            host
+        ));
+        assert!(!from_console(
+            &post,
+            &h(&[("sec-fetch-site", "same-site")]),
+            host
+        ));
         assert!(!from_console(&post, &h(&[("origin", "null")]), host));
-        assert!(!from_console(&post, &h(&[("origin", "https://code.example.com.evil.io")]), host));
-        assert!(!from_console(&Method::DELETE, &h(&[("origin", "https://ws.example.com")]), host));
-        assert!(from_console(&Method::GET, &h(&[("origin", "https://preview.example.com"), ("sec-fetch-site", "same-site")]), host));
+        assert!(!from_console(
+            &post,
+            &h(&[("origin", "https://code.example.com.evil.io")]),
+            host
+        ));
+        assert!(!from_console(
+            &Method::DELETE,
+            &h(&[("origin", "https://ws.example.com")]),
+            host
+        ));
+        assert!(from_console(
+            &Method::GET,
+            &h(&[
+                ("origin", "https://preview.example.com"),
+                ("sec-fetch-site", "same-site")
+            ]),
+            host
+        ));
     }
 
     #[test]
