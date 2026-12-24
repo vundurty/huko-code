@@ -21,6 +21,11 @@
 //! the same way and told which container to dial (`X-Huko-Upstream`). One
 //! preview per browser at a time: opening another moves the cookie on.
 //! Previews nobody has looked at for `IDLE_SECS` stop.
+//!
+//! A port opened from VS Code (a dev server in the member's own workspace)
+//! is served here too, with the key `p<workspace>.<port>`: workspaces.rs
+//! sends the browser over with a ticket, and Caddy reaches the port through
+//! that workspace's code-server. No container of its own, nothing to stop.
 
 use crate::auth::{Me, hash_token, random_token};
 use crate::db::{audit, now};
@@ -80,6 +85,45 @@ impl Kind {
             Kind::Chat(n) => format!("c{n}"),
         }
     }
+}
+
+/// A workspace's port, from its key `p<workspace>.<port>`.
+fn port_key(key: &str) -> Option<(i64, u16)> {
+    let (ws, port) = key.strip_prefix('p')?.split_once('.')?;
+    let ws = ws.parse().ok()?;
+    let port = port.parse().ok()?;
+    (key == format!("p{ws}.{port}")).then_some((ws, port))
+}
+
+/// Where a one-time link goes on to: a path on this site, never another one.
+fn landing(to: Option<&str>) -> String {
+    to.filter(|t| t.starts_with('/') && !t.starts_with("//") && !t.contains('\\'))
+        .unwrap_or("/")
+        .to_string()
+}
+
+/// A one-time link to a port in someone's own workspace, at `to` in the app.
+/// The caller has checked the workspace is theirs; every request after is
+/// checked again (`auth`).
+pub fn port_link(app: &App, user_id: i64, ws: i64, port: u16, to: &str) -> String {
+    let key = format!("p{ws}.{port}");
+    let ticket = new_ticket(app, user_id, &key);
+    format!(
+        "https://{}/_huko/open?k={key}&t={ticket}&to={to}",
+        app.preview_host
+    )
+}
+
+fn new_ticket(app: &App, user_id: i64, key: &str) -> String {
+    let ticket = random_token();
+    let mut t = app.pv_tickets.lock().unwrap_or_else(|p| p.into_inner());
+    let n = now();
+    t.retain(|_, (_, _, exp)| *exp > n);
+    t.insert(
+        hash_token(&ticket),
+        (user_id, key.to_string(), n + TICKET_SECS),
+    );
+    ticket
 }
 
 /// What the console shows about a preview someone may see.
@@ -437,13 +481,7 @@ pub async fn get(State(app): State<Shared>, me: Me, Path(key): Path<String>) -> 
 pub async fn open(State(app): State<Shared>, me: Me, Path(key): Path<String>) -> Res {
     let kind = Kind::parse(&key).ok_or_else(|| err(StatusCode::NOT_FOUND, "No such preview."))?;
     seen(&app, &me, kind)?;
-    let ticket = random_token();
-    {
-        let mut t = app.pv_tickets.lock().unwrap_or_else(|p| p.into_inner());
-        let n = now();
-        t.retain(|_, (_, _, exp)| *exp > n);
-        t.insert(hash_token(&ticket), (me.id, key.clone(), n + TICKET_SECS));
-    }
+    let ticket = new_ticket(&app, me.id, &key);
     touch(&app, &key);
     Ok(Json(
         json!({ "url": format!("https://{}/_huko/open?k={key}&t={ticket}", app.preview_host) }),
@@ -565,6 +603,11 @@ pub async fn auth(State(app): State<Shared>, headers: HeaderMap) -> Response {
 
     // The one-time link: swap the ticket for a cookie naming this preview.
     if let Some(query) = uri.strip_prefix("/_huko/open?") {
+        // `to` comes last and whole: it may have a query of its own.
+        let (query, to) = match query.split_once("&to=") {
+            Some((q, to)) => (q, Some(to)),
+            None => (query, None),
+        };
         let q: HashMap<&str, &str> = query
             .split('&')
             .filter_map(|kv| kv.split_once('='))
@@ -609,13 +652,26 @@ pub async fn auth(State(app): State<Shared>, headers: HeaderMap) -> Response {
             StatusCode::FOUND,
             [
                 (header::SET_COOKIE, cookie),
-                (header::LOCATION, "/".to_string()),
+                (header::LOCATION, landing(to)),
             ],
         )
             .into_response();
     }
 
     let session = pv_session(&app, &headers);
+    if let Some((uid, key)) = &session
+        && let Some((ws, port)) = port_key(key)
+        && crate::workspaces::may_open_editor(&app.db(), *uid, ws)
+    {
+        return (
+            StatusCode::OK,
+            [
+                ("x-huko-upstream", format!("ws-{ws}:8080")),
+                ("x-huko-prefix", format!("/proxy/{port}")),
+            ],
+        )
+            .into_response();
+    }
     let verdict = session.as_ref().map(|(uid, key)| match Kind::parse(key) {
         Some(kind) => may_see(&app.db(), *uid, kind).map(|s| (key.clone(), s.port)),
         None => Err("No such preview.".to_string()),
@@ -759,6 +815,25 @@ mod tests {
             "w1234567890123",
         ] {
             assert_eq!(Kind::parse(bad), None, "{bad}");
+        }
+    }
+
+    #[test]
+    fn port_keys() {
+        assert_eq!(port_key("p1.5173"), Some((1, 5173)));
+        for bad in [
+            "p1", "p1.", "p.5173", "p1.99999", "p01.80", "p1.+80", "w1.5173",
+        ] {
+            assert_eq!(port_key(bad), None, "{bad}");
+        }
+        assert_eq!(landing(Some("/a?b=1&c=2")), "/a?b=1&c=2");
+        for away in [
+            "//evil.example.com",
+            "/\\evil.example.com",
+            "https://evil.example.com",
+            "",
+        ] {
+            assert_eq!(landing(Some(away)), "/", "{away}");
         }
     }
 

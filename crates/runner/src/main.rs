@@ -465,6 +465,14 @@ async fn start_one(r: &Runner, id: i64, b: &Start) -> Result<(), (StatusCode, St
             pids_limit: Some(512),
             init: Some(true),
             network_mode: Some(net.clone()),
+            // No IPv6: `localhost` would mean ::1 to dev servers (Vite, for
+            // one), and VS Code's port forwarding only tries IPv4, so
+            // `npm run dev` ran but couldn't be opened.
+            sysctls: Some(HashMap::from([
+                ("net.ipv6.conf.all.disable_ipv6".into(), "1".into()),
+                ("net.ipv6.conf.default.disable_ipv6".into(), "1".into()),
+                ("net.ipv6.conf.lo.disable_ipv6".into(), "1".into()),
+            ])),
             restart_policy: Some(RestartPolicy {
                 name: Some(RestartPolicyNameEnum::NO),
                 ..Default::default()
