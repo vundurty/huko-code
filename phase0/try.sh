@@ -55,13 +55,9 @@ docker build -q --build-arg WITH_CODEX="${CODEX:-0}" -t huko-code/workspace ../w
 
 docker compose -f compose.yaml -f try.yaml up -d --build --wait --quiet-pull --remove-orphans 2>&1 | grep -vE '^\s*$' | tail -4
 
-# A starter project, the first time.
-if ! docker compose exec -T sandbox test -d /workspace/project; then
-  echo "Setting up the starter project…"
-  docker compose exec -T sandbox sh -c 'cp -r /opt/template /workspace/project && cd /workspace/project &&
-    git init -q && git add -A && git -c user.name=owner -c user.email=owner@example.com commit -qm start &&
-    npm install --no-audit --no-fund --loglevel=error && npm run build' | tail -3
-fi
+# The Phase 0 sandbox is only for check.sh's tests above; Code's own
+# workspaces and previews are separate containers. Don't leave it running.
+docker compose -f compose.yaml -f try.yaml rm -sf sandbox >/dev/null 2>&1 || true
 
 echo
 echo "Code:      https://code.$DOMAIN"
