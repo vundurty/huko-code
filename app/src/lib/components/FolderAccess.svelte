@@ -1,4 +1,5 @@
 <script lang="ts">
+	import TriangleAlert from '@lucide/svelte/icons/triangle-alert';
 	// Who sees which folders on one project. Pick a person or a role, set each
 	// folder to Hidden, Read or Edit, and see what their workspace will hold
 	// before saving. Subfolders follow their parent until given a rule.
@@ -160,6 +161,14 @@
 
 	{#if error}
 		<Alert.Root variant="destructive"><Alert.Description>{error}</Alert.Description></Alert.Root>
+	{/if}
+
+	{#if access && !access.see_all && !access.chat_only && summary.length === 0}
+		<Alert.Root class="border-warn/40">
+			<TriangleAlert class="text-warn" />
+			<Alert.Title>{isUser ? `${subjectLabel.replace(/ \(.*\)$/, '')} can't see any folders yet` : "Nobody with this role can see any folders yet"}</Alert.Title>
+			<Alert.Description>Their workspace opens empty. Set the folders they work on to Read or Edit, then save.</Alert.Description>
+		</Alert.Root>
 	{/if}
 
 	{#if access?.see_all}

@@ -121,6 +121,43 @@ async function latest() {
 	}
 }
 
+/** Nothing but .git: every folder is hidden from this person (folder rules). */
+function empty() {
+	try {
+		return fs.readdirSync(root()).every((n) => n === '.git');
+	} catch {
+		return false;
+	}
+}
+
+// Watches the server's copy (a folder in this workspace, so it's cheap): when
+// main moves on (merged work, or the owner opened or closed folders), says
+// so once per change. An empty project takes it at once: there's nothing of
+// theirs to clash with.
+let told = '';
+async function watch() {
+	const branch = process.env.HUKO_BRANCH || 'main';
+	try {
+		await git(['fetch', '-q', 'origin']);
+		const ahead = Number(await git(['rev-list', '--count', 'HEAD..@{upstream}']));
+		const tip = await git(['rev-parse', '@{upstream}']);
+		if (!ahead || tip === told) return;
+		told = tip;
+		if (empty() && !(await git(['status', '--porcelain']))) {
+			await git(['merge', '-q', '--ff-only', '@{upstream}']);
+			vscode.window.showInformationMessage('The owner opened folders to you: they are here now.', 'OK');
+			return;
+		}
+		const pick = await vscode.window.showInformationMessage(
+			`There's something new on ${branch}: merged work, or folders the owner opened or closed for you.`,
+			'Get the latest',
+		);
+		if (pick) latest();
+	} catch {
+		// No upstream yet, or git busy: try again next time.
+	}
+}
+
 function openConsole() {
 	const url = process.env.HUKO_CONSOLE;
 	if (url) vscode.env.openExternal(vscode.Uri.parse(url));
@@ -158,6 +195,15 @@ function activate(context) {
 		vscode.commands.registerCommand('huko.latest', latest),
 		vscode.commands.registerCommand('huko.console', openConsole),
 	);
+	if (empty()) {
+		vscode.window.showInformationMessage(
+			"The owner hasn't opened any folders to you yet. They'll show up here by themselves when they do.",
+			'OK', // a button keeps it on screen until they close it
+		);
+	}
+	watch();
+	const t = setInterval(watch, 60_000);
+	context.subscriptions.push({ dispose: () => clearInterval(t) });
 }
 
 function deactivate() {}

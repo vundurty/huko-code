@@ -22,6 +22,14 @@ if [ ! -d "$P/.git" ]; then
 fi
 # The server's copy is read-only to workspaces; work is sent for review instead.
 git -C "$P" remote set-url origin /srv/origin.git
+# Opened again: take what's new on the server (merged work, folders the
+# owner opened) when nothing here is unsaved or unsent, so nobody starts on
+# an old copy. Only a fast-forward: work of their own is never touched.
+if [ -z "$(git -C "$P" status --porcelain 2>/dev/null)" ]; then
+  git -C "$P" fetch -q origin 2>/dev/null \
+    && git -C "$P" merge -q --ff-only '@{upstream}' 2>/dev/null \
+    || true
+fi
 
 [ -f "$DATA/User/settings.json" ] || cp /opt/huko/settings.json "$DATA/User/settings.json"
 
