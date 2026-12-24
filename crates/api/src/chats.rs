@@ -79,9 +79,10 @@ fn agent_for(u: &crate::ai::Usable) -> Option<Agent> {
 fn pick_model(
     db: &Connection,
     user_id: i64,
+    project: i64,
     wanted: Option<&str>,
 ) -> Result<(String, Agent), String> {
-    let usable = crate::ai::usable_models(db, user_id).map_err(|e| e.to_string())?;
+    let usable = crate::ai::usable_on(db, user_id, project).map_err(|e| e.to_string())?;
     let ok = |n: &str| {
         usable
             .iter()
@@ -216,12 +217,12 @@ pub async fn list(State(app): State<Shared>, me: Me, Path(project): Path<i64>) -
             })
         })
         .collect();
-    let usable = crate::ai::usable_models(&db, me.id).map_err(db_err)?;
+    let usable = crate::ai::usable_on(&db, me.id, project).map_err(db_err)?;
     let models: Vec<Value> = usable
         .iter()
         .filter_map(|u| agent_for(u).map(|a| json!({ "name": u.name, "agent": a.label() })))
         .collect();
-    let default = pick_model(&db, me.id, None).ok().map(|(m, _)| m);
+    let default = pick_model(&db, me.id, project, None).ok().map(|(m, _)| m);
     let rights = crate::reviews::rights(&db, me.id, me.owner, project);
     let budget = crate::ai::budget_cents(&db, me.id);
     let spent = crate::ai::spent_this_month(&db, me.id);
@@ -262,7 +263,8 @@ pub async fn create(
         let db = app.db();
         let o = crate::workspaces::may_have(&db, me.id, project)
             .map_err(|m| err(StatusCode::FORBIDDEN, &m))?;
-        pick_model(&db, me.id, b.model.as_deref()).map_err(|m| err(StatusCode::CONFLICT, &m))?;
+        pick_model(&db, me.id, project, b.model.as_deref())
+            .map_err(|m| err(StatusCode::CONFLICT, &m))?;
         if sees_nothing(&db, &me, project, &o) {
             return Err(err(StatusCode::CONFLICT, NOTHING));
         }
@@ -346,12 +348,11 @@ async fn start_turn(
             ));
         }
         let wanted = model.as_deref().or(c.model.as_deref());
-        let (model, agent) = match pick_model(&db, me.id, wanted) {
+        let (model, agent) = match pick_model(&db, me.id, c.project_id, wanted) {
             Ok(p) => p,
             // The chat's old model may be gone: fall back to the default.
-            Err(_) if model.is_none() => {
-                pick_model(&db, me.id, None).map_err(|m| err(StatusCode::CONFLICT, &m))?
-            }
+            Err(_) if model.is_none() => pick_model(&db, me.id, c.project_id, None)
+                .map_err(|m| err(StatusCode::CONFLICT, &m))?,
             Err(m) => return Err(err(StatusCode::CONFLICT, &m)),
         };
         // A different agent can't continue the other one's session.

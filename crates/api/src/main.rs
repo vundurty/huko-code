@@ -359,6 +359,7 @@ async fn main() {
         .route("/ai/settings", put(ai::settings))
         .route("/ai/me", put(ai::my_model))
         .route("/people/{id}/budget", put(ai::set_budget))
+        .route("/people/{id}/own-keys", put(ai::set_own_keys))
         .route("/spend", get(ai::spend))
         .fallback(|| async { err(StatusCode::NOT_FOUND, "No such API.") })
         .layer(axum::middleware::from_fn_with_state(

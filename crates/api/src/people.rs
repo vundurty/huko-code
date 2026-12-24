@@ -21,7 +21,7 @@ fn db_err(e: rusqlite::Error) -> Err {
 pub async fn list(State(app): State<Shared>, _: Owner) -> Res {
     let db = app.db();
     let mut q = db
-        .prepare("SELECT id, name, username, owner, created, last_seen, totp IS NOT NULL, budget_cents FROM users ORDER BY owner DESC, name")
+        .prepare("SELECT id, name, username, owner, created, last_seen, totp IS NOT NULL, budget_cents, own_keys_chat FROM users ORDER BY owner DESC, name")
         .map_err(db_err)?;
     let mut people: Vec<Value> = q
         .query_map([], |r| {
@@ -29,6 +29,7 @@ pub async fn list(State(app): State<Shared>, _: Owner) -> Res {
                 "id": r.get::<_, i64>(0)?, "name": r.get::<_, String>(1)?, "username": r.get::<_, String>(2)?,
                 "owner": r.get::<_, bool>(3)?, "created": r.get::<_, i64>(4)?, "last_seen": r.get::<_, Option<i64>>(5)?,
                 "two_step": r.get::<_, bool>(6)?, "budget_cents": r.get::<_, Option<i64>>(7)?,
+                "own_keys_chat": r.get::<_, bool>(8)?,
             }))
         })
         .map_err(db_err)?

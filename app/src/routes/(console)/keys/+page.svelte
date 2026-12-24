@@ -98,6 +98,7 @@
 		<section class="grid gap-3">
 			<div class="flex items-baseline justify-between gap-3">
 				<h2 class="text-base">{owner ? 'Team keys' : 'Your own keys'}</h2>
+				{#if !owner}<p class="text-muted-foreground text-xs max-md:hidden">Not used on projects where you're chat-only, unless the owner allows it.</p>{/if}
 			</div>
 			{#each keys as p (p.id)}
 				<ProviderBlock {p} people={data.people} codex={data.codex} onchange={load} />

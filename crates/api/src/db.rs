@@ -289,6 +289,12 @@ CREATE TABLE chat_items (
 CREATE INDEX chat_items_chat ON chat_items(chat_id, id);
 ALTER TABLE reviews ADD COLUMN chat_id INTEGER REFERENCES chats(id) ON DELETE SET NULL;
 "#,
+    r#"
+-- 1: the owner lets this person use their own AI keys on projects where
+-- they're chat-only too (ai.rs: own keys there could show them the code in
+-- their provider's request logs, so it's off unless the owner says so).
+ALTER TABLE users ADD COLUMN own_keys_chat INTEGER NOT NULL DEFAULT 0;
+"#,
 ];
 
 /// What a role allows, beyond which folders its people see.

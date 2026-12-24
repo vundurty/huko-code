@@ -115,6 +115,19 @@
 			toast.error((err as Error).message);
 		}
 	}
+	// Own AI keys in chat-only projects: off unless the owner allows it, since
+	// the key's holder can read their provider's request logs (ai.rs).
+	let ownKeys = $state<Person | null>(null);
+	async function setOwnKeys(p: Person, allowed: boolean) {
+		try {
+			await api(`/people/${p.id}/own-keys`, { method: 'PUT', body: { allowed } });
+			toast.success(allowed ? `${p.name} may use their own keys in chat-only projects` : `${p.name}'s own keys are off in chat-only projects`);
+			ownKeys = null;
+			load();
+		} catch (err) {
+			toast.error((err as Error).message);
+		}
+	}
 	const budgetLabel = (c: number | null) => (c == null ? '' : c < 0 ? ' · no AI limit' : ` · AI $${c / 100}/month`);
 
 	// A new link for an invite: the old one stops working (only a hash of it
@@ -210,6 +223,11 @@
 										<DropdownMenu.Label>Add to a project from its People tab</DropdownMenu.Label>
 										<DropdownMenu.Separator />
 										<DropdownMenu.Item onSelect={() => startBudget(p)}>AI budget</DropdownMenu.Item>
+										{#if p.own_keys_chat}
+											<DropdownMenu.Item onSelect={() => setOwnKeys(p, false)}>Own keys off in chat-only projects</DropdownMenu.Item>
+										{:else}
+											<DropdownMenu.Item onSelect={() => (ownKeys = p)}>Allow own keys in chat-only projects</DropdownMenu.Item>
+										{/if}
 										{#if p.two_step}
 											<DropdownMenu.Item onSelect={() => (resetting = p)}>Reset two-step sign-in</DropdownMenu.Item>
 										{/if}
@@ -344,6 +362,23 @@
 		<Dialog.Footer>
 			<Button variant="outline" onclick={() => (resetting = null)}>Cancel</Button>
 			<Button variant="destructive" onclick={reset}>Reset</Button>
+		</Dialog.Footer>
+	</Dialog.Content>
+</Dialog.Root>
+
+<Dialog.Root open={ownKeys !== null} onOpenChange={(o) => !o && (ownKeys = null)}>
+	<Dialog.Content class="sm:max-w-md">
+		<Dialog.Header>
+			<Dialog.Title>Let {ownKeys?.name} use their own AI keys in chat-only projects?</Dialog.Title>
+			<Dialog.Description>
+				Their chats would then send your code to their own AI account. Some providers keep every request where the
+				account's holder can read it (OpenAI does by default), so they could see code that chat-only is meant to keep
+				from them. Only for someone you'd trust with the code. Where they're a developer, their own keys already work.
+			</Dialog.Description>
+		</Dialog.Header>
+		<Dialog.Footer>
+			<Button variant="outline" onclick={() => (ownKeys = null)}>Cancel</Button>
+			<Button onclick={() => ownKeys && setOwnKeys(ownKeys, true)}>Allow</Button>
 		</Dialog.Footer>
 	</Dialog.Content>
 </Dialog.Root>

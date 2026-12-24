@@ -11,6 +11,12 @@
 //!   the well-known providers. Only they can use those, and that spend doesn't
 //!   count against their budget. Local servers and custom URLs are owner-only,
 //!   so a member can't make the server call addresses inside it.
+//! - Own keys don't count on projects where the person is chat-only, unless
+//!   the owner allows it for them (`users.own_keys_chat`): an AI provider
+//!   can keep every request in logs the key's holder can read (OpenAI does by
+//!   default, OpenRouter on request), and a chat-only member's requests carry
+//!   code they mustn't see. Team keys are the owner's accounts, so they're
+//!   fine. Developers' requests hold only code they can already see.
 //! - Model names agents use: Anthropic's and OpenAI's models keep their own
 //!   names, so agents' defaults work; others get the provider's slug in front
 //!   (`deepseek/deepseek-flash`). When a member's own key and a team key offer
@@ -276,7 +282,7 @@ fn provider(db: &Connection, id: i64) -> Result<Provider, Err> {
 }
 
 /// Team keys this person may use (all of them for the owner), then their own.
-fn usable_providers(db: &Connection, user_id: i64) -> rusqlite::Result<Vec<Provider>> {
+fn usable_providers(db: &Connection, user_id: i64, own: bool) -> rusqlite::Result<Vec<Provider>> {
     let owner: bool = db
         .query_row(
             "SELECT owner FROM users WHERE id = ?1",
@@ -290,8 +296,31 @@ fn usable_providers(db: &Connection, user_id: i64) -> rusqlite::Result<Vec<Provi
         "user_id IS NULL AND (?2 OR everyone = 1 OR id IN (SELECT provider_id FROM provider_people WHERE user_id = ?1))",
         params![user_id, owner],
     )?;
-    out.extend(providers_where(db, "user_id = ?1", params![user_id])?);
+    if own {
+        out.extend(providers_where(db, "user_id = ?1", params![user_id])?);
+    }
     Ok(out)
+}
+
+/// Whether someone's own keys count on a project: not where they're
+/// chat-only, unless the owner allows it for them (see the top of this file).
+pub fn own_keys_ok(db: &Connection, user_id: i64, project_id: i64) -> bool {
+    let chat_only = crate::workspaces::may_have(db, user_id, project_id)
+        .map(|o| o.chat_only)
+        .unwrap_or(true);
+    !chat_only
+        || db
+            .query_row(
+                "SELECT own_keys_chat FROM users WHERE id = ?1",
+                params![user_id],
+                |r| r.get::<_, bool>(0),
+            )
+            .unwrap_or(false)
+}
+
+/// The models someone may use on one project (own keys as `own_keys_ok`).
+pub fn usable_on(db: &Connection, user_id: i64, project_id: i64) -> rusqlite::Result<Vec<Usable>> {
+    usable_with(db, user_id, own_keys_ok(db, user_id, project_id))
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
@@ -352,8 +381,14 @@ pub struct Usable {
 }
 
 /// Every model this person can use, one per name: their own key wins.
+/// Every model someone may use somewhere (their own keys included): for
+/// listing. What a workspace may call is `usable_on`.
 pub fn usable_models(db: &Connection, user_id: i64) -> rusqlite::Result<Vec<Usable>> {
-    let providers = usable_providers(db, user_id)?;
+    usable_with(db, user_id, true)
+}
+
+fn usable_with(db: &Connection, user_id: i64, own: bool) -> rusqlite::Result<Vec<Usable>> {
+    let providers = usable_providers(db, user_id, own)?;
     let ids: Vec<i64> = providers.iter().map(|p| p.id).collect();
     let models = models_of(db, &ids)?;
     let mut by_name: Vec<Usable> = vec![];
@@ -1295,6 +1330,47 @@ pub async fn set_budget(
     Ok(Json(json!({ "ok": true })))
 }
 
+#[derive(Deserialize)]
+pub struct OwnKeysBody {
+    allowed: bool,
+}
+
+/// Lets someone use their own AI keys on projects where they're chat-only
+/// (see the top of this file for why it's off by default).
+pub async fn set_own_keys(
+    State(app): State<Shared>,
+    Owner(me): Owner,
+    Path(id): Path<i64>,
+    Json(b): Json<OwnKeysBody>,
+) -> Res {
+    let db = app.db();
+    let name: String = db
+        .query_row(
+            "SELECT name FROM users WHERE id = ?1 AND owner = 0",
+            params![id],
+            |r| r.get(0),
+        )
+        .optional()
+        .map_err(db_err)?
+        .ok_or_else(|| err(StatusCode::NOT_FOUND, "No such person."))?;
+    db.execute(
+        "UPDATE users SET own_keys_chat = ?1 WHERE id = ?2",
+        params![b.allowed, id],
+    )
+    .map_err(db_err)?;
+    audit(
+        &db,
+        Some(&me.name),
+        if b.allowed {
+            "Allowed someone's own AI keys in chat-only projects"
+        } else {
+            "Stopped someone's own AI keys in chat-only projects"
+        },
+        &name,
+    );
+    Ok(Json(json!({ "ok": true })))
+}
+
 // ---------------------------------------------------------------------------
 // Spend
 
@@ -1384,7 +1460,12 @@ pub fn workspace_ai(db: &Connection, user_id: i64, workspace_id: i64) -> rusqlit
         "INSERT INTO ai_tokens (token, workspace_id, user_id, created) VALUES (?1, ?2, ?3, ?4)",
         params![hash_token(&token), workspace_id, user_id, now()],
     )?;
-    let usable = usable_models(db, user_id)?;
+    let project_id: i64 = db.query_row(
+        "SELECT project_id FROM workspaces WHERE id = ?1",
+        params![workspace_id],
+        |r| r.get(0),
+    )?;
+    let usable = usable_on(db, user_id, project_id)?;
     let model = default_model(db, user_id, &usable);
     Ok(json!({
         "token": token,
@@ -1453,7 +1534,7 @@ pub async fn resolve(
     if let Err(m) = crate::workspaces::may_have(&db, user_id, project_id) {
         return Err(err(StatusCode::FORBIDDEN, &m));
     }
-    let usable = usable_models(&db, user_id).map_err(db_err)?;
+    let usable = usable_on(&db, user_id, project_id).map_err(db_err)?;
     let Some(name) = b.model else {
         return Ok(Json(json!({
             "models": usable.iter().filter(|u| u.provider.formats().contains(&b.format)).map(|u| json!({
@@ -1679,6 +1760,58 @@ mod tests {
             default_model(&db, 2, &u).as_deref(),
             Some("claude-opus-5-5")
         );
+    }
+
+    #[test]
+    fn own_keys_stay_out_of_chat_only_projects() {
+        let db = crate::db::open_memory();
+        seed(&db);
+        let role = |b: &str| -> i64 {
+            db.query_row("SELECT id FROM roles WHERE builtin = ?1", params![b], |r| {
+                r.get(0)
+            })
+            .unwrap()
+        };
+        db.execute_batch(
+            "INSERT INTO projects (id, name, repo, branch, created) VALUES (1, 'web', 'a/b', 'main', 0), (2, 'app', 'a/c', 'main', 0);",
+        )
+        .unwrap();
+        // FL (3) has their own DeepSeek key: a developer on web, chat-only on app.
+        db.execute(
+            "INSERT INTO members (project_id, user_id, role_id) VALUES (1, 3, ?1), (2, 3, ?2)",
+            params![role("developer"), role("chat-only")],
+        )
+        .unwrap();
+        let on = |p| {
+            usable_on(&db, 3, p)
+                .unwrap()
+                .into_iter()
+                .map(|m| (m.name, m.own))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(on(1), [("deepseek/deepseek-flash".into(), true)]);
+        // Chat-only: the team's key instead, never their own.
+        assert_eq!(on(2), [("deepseek/deepseek-flash".into(), false)]);
+        // Not on the project at all: no own keys either.
+        assert!(!own_keys_ok(&db, 3, 99));
+        // The owner allows it for them.
+        db.execute("UPDATE users SET own_keys_chat = 1 WHERE id = 3", [])
+            .unwrap();
+        assert_eq!(on(2), [("deepseek/deepseek-flash".into(), true)]);
+        // With no team key for them, chat-only means no model at all.
+        db.execute_batch("UPDATE users SET own_keys_chat = 0 WHERE id = 3; UPDATE providers SET everyone = 0 WHERE id = 1;")
+            .unwrap();
+        assert!(on(2).is_empty());
+        assert_eq!(on(1), [("deepseek/deepseek-flash".into(), true)]);
+        // A workspace's token lists only what that project allows.
+        db.execute(
+            "INSERT INTO workspaces (id, project_id, user_id, created, view) VALUES (5, 2, 3, 0, 1)",
+            [],
+        )
+        .unwrap();
+        let ai = workspace_ai(&db, 3, 5).unwrap();
+        assert_eq!(ai["models"].as_array().unwrap().len(), 0);
+        assert!(ai["model"].is_null());
     }
 
     #[test]

@@ -64,6 +64,8 @@ export type Person = {
 	two_step: boolean;
 	/** Their own AI budget: null = the server's default, -1 = no limit. */
 	budget_cents: number | null;
+	/** May use their own AI keys on projects where they're chat-only. */
+	own_keys_chat: boolean;
 	projects: PersonProject[];
 };
 export type Invite = {
