@@ -61,7 +61,12 @@ storage allows, so someone who takes over the server can't wipe the copies
 (then let the storage's own expiry rules clear old ones). Without copies,
 download a backup now and then. To restore, on this server or a new one where
 try.sh has run: `./restore.sh <backup file> <recovery-key.txt>` (a copy
-downloaded from your storage works the same).
+downloaded from your storage works the same). To look inside a backup, or
+take your data out without Code: `./unpack.sh <backup file> <recovery-key.txt>
+out.tar.gz` gives the plain tar.gz (the SQLite database, the projects' git
+repos and the deploy keys; it changes nothing in Code). Anyone with the
+recovery key and a Rust toolchain can do the same away from the server with
+`cargo run -p code-api -- unpack <backup> <key> out.tar.gz`.
 
 **Locked out:** if the owner loses their phone and backup codes,
 `docker compose -f compose.yaml -f try.yaml exec api code-api reset-two-step <username>`

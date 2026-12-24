@@ -120,6 +120,20 @@ fn new_setup_code() -> String {
 
 #[tokio::main]
 async fn main() {
+    // `code-api unpack <backup> <recovery key> <out>`: needs no server, so it
+    // runs before anything touches the data folder (works on a laptop too).
+    if std::env::args().nth(1).as_deref() == Some("unpack") {
+        let args: Vec<String> = std::env::args().collect();
+        match backups::unpack_cli(&args[2..]) {
+            Ok(m) if m.is_empty() => {}
+            Ok(m) => eprintln!("{m}"),
+            Err(m) => {
+                eprintln!("{m}");
+                std::process::exit(1);
+            }
+        }
+        return;
+    }
     let env = |k: &str, d: &str| std::env::var(k).unwrap_or_else(|_| d.to_string());
     let data = PathBuf::from(env("DATA_DIR", "/data"));
     std::fs::create_dir_all(&data).expect("the data folder");

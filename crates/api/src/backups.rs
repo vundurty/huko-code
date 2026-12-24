@@ -659,6 +659,83 @@ pub fn restore_cli(args: &[String]) -> Result<String, String> {
     ))
 }
 
+/// `code-api unpack <backup|-> <recovery key file> <out.tar.gz|->`: opens a
+/// backup into the plain tar.gz inside it, so the owner can look at what it
+/// holds or take their data out without Code. `-` reads the backup from
+/// stdin or writes to stdout (unpack.sh uses both). A file it writes is made
+/// 0600 under a `.part` name and only takes its real name once the whole
+/// backup opened: a wrong key or damaged backup leaves nothing behind. It
+/// never overwrites a file.
+pub fn unpack_cli(args: &[String]) -> Result<String, String> {
+    let [backup, key_file, out] = args else {
+        return Err(
+            "Usage: code-api unpack <backup.hkcb | -> <recovery-key.txt> <out.tar.gz | ->".into(),
+        );
+    };
+    let key_text =
+        std::fs::read_to_string(key_file).map_err(|e| format!("The recovery key file: {e}"))?;
+    let master = crate::vault::Vault::parse_hex(&key_text)
+        .ok_or("No recovery key (64 hex characters) in that file.")?;
+    let key = crate::vault::Vault::from_key(&master).derive(LABEL);
+    let input: Box<dyn Read> = if backup == "-" {
+        Box::new(std::io::stdin().lock())
+    } else {
+        Box::new(std::fs::File::open(backup).map_err(|e| format!("The backup: {e}"))?)
+    };
+    let input = std::io::BufReader::new(input);
+    if out == "-" {
+        let mut w = std::io::BufWriter::new(std::io::stdout().lock());
+        open_stream(&key, input, &mut w)?;
+        w.flush().map_err(|e| e.to_string())?;
+        return Ok(String::new());
+    }
+    unpack_to(&key, input, FsPath::new(out))?;
+    Ok(format!(
+        "Unpacked into {out}. It holds code.db (SQLite; AI keys and two-step secrets in it stay sealed with the recovery key), repos/ and views/ (git), and deploy/ (the GitHub deploy keys, readable: keep this file as safe as the recovery key)."
+    ))
+}
+
+fn unpack_to(key: &[u8; 32], input: impl Read, out: &FsPath) -> Result<(), String> {
+    if out.exists() {
+        return Err(format!(
+            "{} is already there; give a new name.",
+            out.display()
+        ));
+    }
+    let mut part = out.as_os_str().to_owned();
+    part.push(".part");
+    let part = PathBuf::from(part);
+    let mut o = std::fs::OpenOptions::new();
+    o.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        o.mode(0o600);
+    }
+    let f = o
+        .open(&part)
+        .map_err(|e| format!("Writing {}: {e}", part.display()))?;
+    let mut w = std::io::BufWriter::new(f);
+    let res = open_stream(key, input, &mut w).and_then(|()| {
+        w.flush().map_err(|e| e.to_string())?;
+        w.get_ref().sync_all().map_err(|e| e.to_string())
+    });
+    drop(w);
+    match res.and_then(|()| {
+        // A hard link fails if `out` appeared meanwhile, where rename would replace it.
+        std::fs::hard_link(&part, out).map_err(|e| format!("Writing {}: {e}", out.display()))
+    }) {
+        Ok(()) => {
+            let _ = std::fs::remove_file(&part);
+            Ok(())
+        }
+        Err(e) => {
+            let _ = std::fs::remove_file(&part);
+            Err(e)
+        }
+    }
+}
+
 /// Makes the restored database safe to start on this server:
 /// - Numbers carry on from the database it replaces, so no new workspace or
 ///   chat can take the number (and with it the volume or folder) of one made
@@ -827,5 +904,38 @@ mod tests {
         seal_stream(&key, &data[..], &mut sealed).unwrap();
         let first_two = 6 + 16 + 2 * (4 + CHUNK + 16);
         assert!(open_stream(&key, &sealed[..first_two], &mut Vec::new()).is_err());
+    }
+
+    #[test]
+    fn unpack_writes_only_a_whole_backup_and_never_over_a_file() {
+        let dir = std::env::temp_dir().join(format!("hkcb-unpack-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let key = [5u8; 32];
+        let data: Vec<u8> = (0..CHUNK + 99).map(|i| (i % 253) as u8).collect();
+        let mut sealed = Vec::new();
+        seal_stream(&key, &data[..], &mut sealed).unwrap();
+
+        let out = dir.join("out.tar.gz");
+        unpack_to(&key, &sealed[..], &out).unwrap();
+        assert_eq!(std::fs::read(&out).unwrap(), data);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(&out).unwrap().permissions().mode();
+            assert_eq!(mode & 0o777, 0o600);
+        }
+        assert!(!dir.join("out.tar.gz.part").exists());
+        // Never over a file that's there.
+        assert!(unpack_to(&key, &sealed[..], &out).is_err());
+        assert_eq!(std::fs::read(&out).unwrap(), data);
+
+        // Wrong key, cut short: nothing left behind.
+        let bad = dir.join("bad.tar.gz");
+        assert!(unpack_to(&[6u8; 32], &sealed[..], &bad).is_err());
+        assert!(unpack_to(&key, &sealed[..sealed.len() - 3], &bad).is_err());
+        assert!(!bad.exists());
+        assert!(!dir.join("bad.tar.gz.part").exists());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

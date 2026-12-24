@@ -70,6 +70,23 @@ api /backups | jq -e '.recovery_key_at != null' >/dev/null && ok "download time 
 api /audit | jq -e '[.entries[].action] | index("Downloaded the recovery key") != null' >/dev/null && ok "audited" || bad "not audited"
 cp /tmp/bk-key.txt ~/bk-key.txt && chmod 600 ~/bk-key.txt
 
+# unpack.sh: a backup (file or name) + the recovery key -> the plain tar.gz,
+# only readable by its owner; a wrong key or cut-short file leaves nothing.
+rm -rf ~/bk-un && mkdir -p ~/bk-un
+./unpack.sh /tmp/bk-dl.hkcb ~/bk-key.txt ~/bk-un/a.tar.gz > /dev/null 2>&1 && ok "unpack.sh from a file" || bad "unpack.sh from a file"
+./unpack.sh "$NAME" ~/bk-key.txt ~/bk-un/b.tar.gz > /dev/null 2>&1 && ok "unpack.sh from a backup name" || bad "unpack.sh from a name"
+cmp -s ~/bk-un/a.tar.gz ~/bk-un/b.tar.gz && ok "both give the same tar.gz" || bad "unpacked files differ"
+tar -tzf ~/bk-un/a.tar.gz | grep -qx 'code.db' && ok "tar.gz holds code.db" || bad "no code.db in it: $(tar -tzf ~/bk-un/a.tar.gz | head -5 | paste -sd' ')"
+[ "$(stat -c %a ~/bk-un/a.tar.gz)" = 600 ] && ok "unpacked file is 0600" || bad "unpacked mode $(stat -c %a ~/bk-un/a.tar.gz)"
+./unpack.sh "$NAME" ~/bk-key.txt ~/bk-un/a.tar.gz > /dev/null 2>&1 && bad "unpack.sh wrote over a file" || ok "unpack.sh won't write over a file"
+head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n' > ~/bk-un/wrong.txt
+./unpack.sh "$NAME" ~/bk-un/wrong.txt ~/bk-un/w.tar.gz > /dev/null 2>&1 && bad "unpack.sh opened with a wrong key" || ok "unpack.sh refuses a wrong key"
+head -c 4000 /tmp/bk-dl.hkcb > ~/bk-un/cut.hkcb
+./unpack.sh ~/bk-un/cut.hkcb ~/bk-key.txt ~/bk-un/c.tar.gz > /dev/null 2>&1 && bad "unpack.sh opened a cut-short file" || ok "unpack.sh refuses a cut-short file"
+ls ~/bk-un | grep -qE '^(w|c)\.tar\.gz' && bad "refused unpacks left files: $(ls ~/bk-un | paste -sd' ')" || ok "refused unpacks leave nothing"
+inapi 'ls -a /keys' | grep -q unpack-key && bad "the key copy stayed in /keys" || ok "no key copy left in /keys"
+rm -rf ~/bk-un
+
 # Change things after the backup.
 inv after-backup >/dev/null
 api /people | jq -e '.invites | map(.name) | index("after-backup") != null' >/dev/null && ok "made an invite after the backup" || bad "invite"
