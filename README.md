@@ -45,9 +45,15 @@ repository can't hand it a version the project didn't sign.
 
 **Backups:** one a day and whenever you ask (Backups in the console), kept
 on the server, encrypted. They open only with the **recovery key**: download
-it once and keep it away from the server. Download a backup now and then too.
-To restore, on this server or a new one where try.sh has run:
-`./restore.sh <backup file> <recovery-key.txt>`.
+it once and keep it away from the server. **Copies off the server** (Backups →
+Set up): any S3-compatible storage (Backblaze B2, Cloudflare R2, Hetzner Object
+Storage, AWS S3…) gets each backup too, still encrypted, and keeps what the
+server keeps. Give it a key that may add files but not delete them if your
+storage allows, so someone who takes over the server can't wipe the copies
+(then let the storage's own expiry rules clear old ones). Without copies,
+download a backup now and then. To restore, on this server or a new one where
+try.sh has run: `./restore.sh <backup file> <recovery-key.txt>` (a copy
+downloaded from your storage works the same).
 
 **Locked out:** if the owner loses their phone and backup codes,
 `docker compose -f compose.yaml -f try.yaml exec api code-api reset-two-step <username>`

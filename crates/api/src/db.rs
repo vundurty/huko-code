@@ -295,6 +295,13 @@ ALTER TABLE reviews ADD COLUMN chat_id INTEGER REFERENCES chats(id) ON DELETE SE
 -- their provider's request logs, so it's off unless the owner says so).
 ALTER TABLE users ADD COLUMN own_keys_chat INTEGER NOT NULL DEFAULT 0;
 "#,
+    r#"
+-- Backups copied off the server (offsite.rs): the name of each, when.
+CREATE TABLE offsite_copies (
+    name TEXT PRIMARY KEY,
+    at INTEGER NOT NULL
+);
+"#,
 ];
 
 /// What a role allows, beyond which folders its people see.

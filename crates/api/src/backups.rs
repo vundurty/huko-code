@@ -71,7 +71,7 @@ fn valid_name(n: &str) -> bool {
 }
 
 /// UTC "20261223-031500" for a unix time.
-fn stamp(t: i64) -> String {
+pub(crate) fn stamp(t: i64) -> String {
     let days = t.div_euclid(86400);
     let secs = t.rem_euclid(86400);
     // Howard Hinnant's civil-from-days.
@@ -408,6 +408,7 @@ pub async fn overview(State(app): State<Shared>, _: Owner) -> Json<Value> {
         "keep_daily": KEEP_DAILY,
         "keep_asked": KEEP_ASKED,
         "keep_update": KEEP_UPDATE,
+        "offsite": crate::offsite::overview(&db),
     }))
 }
 

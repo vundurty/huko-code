@@ -17,6 +17,7 @@ mod chats;
 mod db;
 mod git;
 mod guard;
+mod offsite;
 mod people;
 mod previews;
 mod projects;
@@ -72,6 +73,8 @@ pub struct App {
     views_lock: tokio::sync::Mutex<()>,
     /// One backup at a time (backups.rs).
     backup_lock: tokio::sync::Mutex<()>,
+    /// One round of off-server copies at a time (offsite.rs).
+    offsite_lock: tokio::sync::Mutex<()>,
     /// Where previews are served, e.g. preview.example.com.
     preview_host: String,
     /// One-time links into a preview: token hash -> (user id, preview key, expires).
@@ -201,6 +204,7 @@ async fn main() {
         git_lock: tokio::sync::Mutex::new(()),
         views_lock: tokio::sync::Mutex::new(()),
         backup_lock: tokio::sync::Mutex::new(()),
+        offsite_lock: tokio::sync::Mutex::new(()),
         preview_host: env("PREVIEW_HOST", "preview.localhost"),
         pv_tickets: Mutex::new(Default::default()),
         preview_seen: Mutex::new(Default::default()),
@@ -265,6 +269,10 @@ async fn main() {
         loop {
             tick.tick().await;
             backups::due(&bk).await;
+            // Off-server copies in their own task: a slow upload mustn't
+            // hold up the next backup.
+            let off = bk.clone();
+            tokio::spawn(async move { offsite::due(&off).await });
         }
     });
 
@@ -293,6 +301,7 @@ async fn main() {
         .route("/invites/{id}/link", post(people::renew_invite))
         .route("/backups", get(backups::overview).post(backups::make_now))
         .route("/backups/recovery-key", post(backups::recovery_key))
+        .route("/backups/offsite", put(offsite::set).delete(offsite::stop))
         .route("/backups/{name}", get(backups::download))
         .route("/roles", get(people::roles).post(people::copy_role))
         .route(

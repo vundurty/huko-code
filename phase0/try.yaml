@@ -47,6 +47,8 @@ services:
       CODEX: ${CODEX:-0}
       # A changed version run for others offers its own source (AGPL section 13).
       SOURCE_URL: ${SOURCE_URL:-}
+      # Tests only: lets off-server copies go to a local MinIO over http.
+      OFFSITE_ALLOW_HTTP: ${OFFSITE_ALLOW_HTTP:-}
       RUNNER_URL: http://runner:8070
       RUNNER_TOKEN: ${RUNNER_TOKEN:?run try.sh}
       PROXY_TOKEN: ${PROXY_TOKEN:?run try.sh}

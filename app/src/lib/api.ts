@@ -185,6 +185,18 @@ export type BackupsOverview = {
 	keep_daily: number;
 	keep_asked: number;
 	keep_update: number;
+	/** Copies off this server (null: off). */
+	offsite: Offsite | null;
+};
+export type Offsite = {
+	endpoint: string;
+	bucket: string;
+	region: string;
+	prefix: string;
+	access_key: string;
+	copies: number;
+	last: { name: string; at: number } | null;
+	error: string | null;
 };
 export type AuditEntry = { id: number; at: number; actor: string | null; action: string; detail: string };
 
