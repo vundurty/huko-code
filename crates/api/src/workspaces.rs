@@ -540,6 +540,21 @@ pub async fn reset(
     Ok(Json(json!({ "ok": true })))
 }
 
+/// Whether a workspace's VS Code (and the ports in it) is this person's to
+/// open. Only for people with the editor: a chat-only member's workspace has
+/// nothing to open, and they mustn't reach it anyway.
+pub fn may_open_editor(db: &Connection, user_id: i64, ws: i64) -> bool {
+    let owner: Option<i64> = db
+        .query_row(
+            "SELECT user_id FROM workspaces WHERE id = ?1",
+            params![ws],
+            |r| r.get(0),
+        )
+        .optional()
+        .unwrap_or(None);
+    owner == Some(user_id) && may_use(db, ws).is_ok_and(|o| o.editor)
+}
+
 /// Caddy asks this before every request to the workspace site.
 pub async fn auth(State(app): State<Shared>, headers: HeaderMap) -> Response {
     let uri = headers
@@ -598,20 +613,7 @@ pub async fn auth(State(app): State<Shared>, headers: HeaderMap) -> Response {
     };
     let after = &rest[digits.len()..];
     let user = ws_user(&app, &headers);
-    let allowed = user.is_some_and(|uid| {
-        let db = app.db();
-        let row: Option<(i64, i64)> = db
-            .query_row(
-                "SELECT user_id, project_id FROM workspaces WHERE id = ?1",
-                params![id],
-                |r| Ok((r.get(0)?, r.get(1)?)),
-            )
-            .optional()
-            .unwrap_or(None);
-        // VS Code only for people with the editor: a chat-only member's
-        // workspace has nothing to open, and they mustn't reach it anyway.
-        row.is_some_and(|(owner, _)| owner == uid && may_use(&db, id).is_ok_and(|o| o.editor))
-    });
+    let allowed = user.is_some_and(|uid| may_open_editor(&app.db(), uid, id));
     if !allowed {
         // A page load goes back to the console; anything else just fails.
         let is_page = headers
@@ -638,7 +640,49 @@ pub async fn auth(State(app): State<Shared>, headers: HeaderMap) -> Response {
     if !after.starts_with('/') {
         return err(StatusCode::NOT_FOUND, "No such page.").into_response();
     }
+    // A port opened from VS Code (/proxy/5173/): the app gets the preview site,
+    // where it sits at / and dev servers accept the host name. Under this
+    // path its files (/src/main.js) and live reload would miss it. Only page
+    // loads move; scripts calling a port keep working here.
+    if is_page_load(&headers)
+        && let Some((port, to)) = forwarded_port(after)
+        && let Some(uid) = user
+    {
+        return (
+            StatusCode::FOUND,
+            [
+                (
+                    header::LOCATION,
+                    crate::previews::port_link(&app, uid, id, port, &to),
+                ),
+                (header::CACHE_CONTROL, "no-store".to_string()),
+            ],
+        )
+            .into_response();
+    }
     StatusCode::OK.into_response()
+}
+
+/// Whether a browser is opening this as a page (or in a frame).
+fn is_page_load(headers: &HeaderMap) -> bool {
+    headers
+        .get("x-forwarded-method")
+        .is_some_and(|m| m == "GET")
+        && headers
+            .get("sec-fetch-mode")
+            .is_some_and(|m| m == "navigate")
+}
+
+/// The port and the path in the app, from `/proxy/<port>/<path>`.
+fn forwarded_port(after: &str) -> Option<(u16, String)> {
+    let rest = after
+        .strip_prefix("/proxy/")
+        .or_else(|| after.strip_prefix("/absproxy/"))?;
+    let end = rest.find(['/', '?']).unwrap_or(rest.len());
+    let port = rest[..end].parse::<u16>().ok().filter(|p| *p > 0)?;
+    let to = &rest[end..];
+    let slash = if to.starts_with('/') { "" } else { "/" };
+    Some((port, format!("{slash}{to}")))
 }
 
 fn ws_user(app: &App, headers: &HeaderMap) -> Option<i64> {
@@ -725,6 +769,25 @@ mod tests {
     use super::*;
 
     #[test]
+    fn forwarded_ports() {
+        let f = |s: &str| forwarded_port(s).map(|(p, t)| (p, t.to_string()));
+        assert_eq!(f("/proxy/5173/"), Some((5173, "/".into())));
+        assert_eq!(f("/proxy/5173"), Some((5173, "/".into())));
+        assert_eq!(f("/proxy/3000/a/b?c=1"), Some((3000, "/a/b?c=1".into())));
+        assert_eq!(f("/absproxy/3000?c=1"), Some((3000, "/?c=1".into())));
+        for no in [
+            "/",
+            "/proxy/",
+            "/proxy/x/",
+            "/proxy/0/",
+            "/proxy/99999/",
+            "/static/proxy/1/",
+        ] {
+            assert_eq!(f(no), None, "{no}");
+        }
+    }
+
+    #[test]
     fn who_may_open() {
         let db = crate::db::open_memory();
         db.execute_batch(
@@ -773,7 +836,13 @@ mod tests {
         );
         let c = ensure(&db, 4, 1, true).unwrap();
         assert!(may_use(&db, c).is_ok_and(|o| !o.editor));
+        assert!(
+            !may_open_editor(&db, 4, c),
+            "chat-only: no editor, no ports"
+        );
         let a = ensure(&db, 2, 1, false).unwrap();
+        assert!(may_open_editor(&db, 2, a));
+        assert!(!may_open_editor(&db, 1, a), "only its own person");
         assert_eq!(ensure(&db, 2, 1, false).unwrap(), a);
         assert!(may_use(&db, a).is_ok());
         // Made from a view, used as a maintainer: start fresh.

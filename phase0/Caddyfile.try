@@ -64,18 +64,34 @@ ws.{$CODE_HOST} {
 # see it) and answers with the container to dial. Caddy drops any copy of
 # that header a browser sent, sends Host: localhost (dev servers refuse other
 # names), and keeps the preview cookie away from the member's code.
+# A port opened from VS Code comes here too (key p<workspace>.<port>): the API
+# names that workspace's code-server and the path it forwards the port at
+# (X-Huko-Prefix), so the app sits at / like any preview, live reload included.
 preview.{$CODE_HOST} {
 	header {
-		+Content-Security-Policy "frame-ancestors 'self' https://{$CODE_HOST}"
+		+Content-Security-Policy "frame-ancestors 'self' https://{$CODE_HOST} https://ws.{$CODE_HOST}"
 		-X-Frame-Options
 		X-Robots-Tag "noindex"
 		defer
 	}
 	route {
 		request_header -X-Huko-Upstream
+		request_header -X-Huko-Prefix
 		forward_auth api:8090 {
 			uri /api/pv/auth
-			copy_headers X-Huko-Upstream
+			copy_headers X-Huko-Upstream X-Huko-Prefix
+		}
+		@port header X-Huko-Prefix /proxy/*
+		handle @port {
+			rewrite * {http.request.header.X-Huko-Prefix}{uri}
+			reverse_proxy {http.request.header.X-Huko-Upstream} {
+				header_up Host localhost
+				header_up Cookie "(^|;\s*)__Host-hp=[^;]*" ""
+				header_up -X-Huko-Prefix
+				# code-server puts its own path in front of redirects.
+				header_down Location "^/proxy/[0-9]+/?" "/"
+				flush_interval -1
+			}
 		}
 		reverse_proxy {http.request.header.X-Huko-Upstream} {
 			header_up Host localhost
