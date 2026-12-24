@@ -130,8 +130,16 @@
 	}
 	const budgetLabel = (c: number | null) => (c == null ? '' : c < 0 ? ' · no AI limit' : ` · AI $${c / 100}/month`);
 
-	// A new link for an invite: the old one stops working (only a hash of it
-	// is kept, so it can't be shown again).
+	const joinLink = (token: string) => `${location.origin}/join/${token}`;
+	function copyLink(i: Invite) {
+		if (!i.token) return;
+		navigator.clipboard.writeText(joinLink(i.token)).then(
+			() => toast.success(`Link for ${i.name} copied`),
+			() => toast.error("Couldn't copy here. Use ⋯ → Replace link to see a link.")
+		);
+	}
+	// A new link for an invite: the old one stops working (for a link sent to
+	// the wrong person, or an invite made before links were kept).
 	async function renew(i: Invite) {
 		try {
 			const r = await api<{ token: string }>(`/invites/${i.id}/link`, { method: 'POST' });
@@ -268,8 +276,20 @@
 								<Table.Cell class="text-muted-foreground text-sm max-md:hidden">{until(i.expires)}</Table.Cell>
 								<Table.Cell>
 									<div class="flex justify-end gap-1">
-										<Button variant="outline" size="sm" onclick={() => renew(i)} title="Makes a new link to send; the old one stops working"><Copy /> New link</Button>
-										<Button variant="ghost" size="sm" onclick={() => cancel(i)}>Cancel</Button>
+										{#if i.token}
+											<Button variant="outline" size="sm" onclick={() => copyLink(i)}><Copy /> Copy link</Button>
+										{/if}
+										<DropdownMenu.Root>
+											<DropdownMenu.Trigger>
+												{#snippet child({ props })}
+													<Button {...props} variant="ghost" size="icon-sm" aria-label="More for {i.name}'s invite"><MoreHorizontal /></Button>
+												{/snippet}
+											</DropdownMenu.Trigger>
+											<DropdownMenu.Content align="end">
+												<DropdownMenu.Item onSelect={() => renew(i)}>Replace link</DropdownMenu.Item>
+												<DropdownMenu.Item variant="destructive" onSelect={() => cancel(i)}>Cancel invite</DropdownMenu.Item>
+											</DropdownMenu.Content>
+										</DropdownMenu.Root>
 									</div>
 								</Table.Cell>
 							</Table.Row>
@@ -287,7 +307,7 @@
 			<Dialog.Header>
 				<Dialog.Title>Send this link to {name}</Dialog.Title>
 				<Dialog.Description>
-					{renewed ? 'The old link no longer works. ' : ''}Send it however you like (WhatsApp, email). It works once and ends in 7 days. Lost it? Make a new one from Invites not used yet.
+					{renewed ? 'The old link no longer works. ' : ''}Send it however you like (WhatsApp, email). It works once and ends in 7 days. You can copy it again from Invites not used yet.
 				</Dialog.Description>
 			</Dialog.Header>
 			<div class="bg-muted flex min-w-0 items-center gap-2 rounded-md border p-2 ps-3">

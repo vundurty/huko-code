@@ -302,6 +302,12 @@ CREATE TABLE offsite_copies (
     at INTEGER NOT NULL
 );
 "#,
+    r#"
+-- Unused invite links, sealed with the master key, so the owner can copy
+-- one again (token stays a hash for looking it up). NULL for invites made
+-- before this step: those need a new link.
+ALTER TABLE invites ADD COLUMN link TEXT;
+"#,
 ];
 
 /// What a role allows, beyond which folders its people see.

@@ -61,7 +61,7 @@ pub async fn list(State(app): State<Shared>, _: Owner) -> Res {
     }
     let mut i = db
         .prepare(
-            "SELECT i.id, i.name, r.name, i.projects, i.created, i.expires FROM invites i
+            "SELECT i.id, i.name, r.name, i.projects, i.created, i.expires, i.link FROM invites i
              JOIN roles r ON r.id = i.role_id WHERE i.expires > ?1 ORDER BY i.created DESC",
         )
         .map_err(db_err)?;
@@ -73,9 +73,14 @@ pub async fn list(State(app): State<Shared>, _: Owner) -> Res {
         .query_map(params![now()], |r| {
             let ids: Vec<i64> = serde_json::from_str(&r.get::<_, String>(3)?).unwrap_or_default();
             let projects: Vec<&String> = names.iter().filter(|(id, _)| ids.contains(id)).map(|(_, n)| n).collect();
+            // The owner can copy an unused link again (sealed in the database).
+            let token = r
+                .get::<_, Option<String>>(6)?
+                .and_then(|s| app.vault.open_secret(&s));
             Ok(json!({
                 "id": r.get::<_, i64>(0)?, "name": r.get::<_, String>(1)?, "role": r.get::<_, String>(2)?,
                 "projects": projects, "created": r.get::<_, i64>(4)?, "expires": r.get::<_, i64>(5)?,
+                "token": token,
             }))
         })
         .map_err(db_err)?
@@ -118,8 +123,8 @@ pub async fn create_invite(
     let token = random_token();
     let t = now();
     db.execute(
-        "INSERT INTO invites (token, name, role_id, projects, created_by, created, expires) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-        params![hash_token(&token), b.name.trim(), b.role_id, serde_json::to_string(&b.projects).unwrap(), me.id, t, t + INVITE_DAYS * 86400],
+        "INSERT INTO invites (token, name, role_id, projects, created_by, created, expires, link) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+        params![hash_token(&token), b.name.trim(), b.role_id, serde_json::to_string(&b.projects).unwrap(), me.id, t, t + INVITE_DAYS * 86400, app.vault.seal(&token)],
     )
     .map_err(db_err)?;
     audit(
@@ -131,17 +136,22 @@ pub async fn create_invite(
     Ok(Json(json!({ "token": token, "days": INVITE_DAYS })))
 }
 
-/// A fresh link for an invite not used yet. Only a hash of each link is
-/// kept, so the old one can't be shown again: it stops working instead, and
-/// the invite gets its full days again.
+/// A fresh link for an invite not used yet: the old one stops working, and
+/// the invite gets its full days again. For a link that may have reached the
+/// wrong person, and for invites made before links were kept.
 pub async fn renew_invite(State(app): State<Shared>, Owner(me): Owner, Path(id): Path<i64>) -> Res {
     let db = app.db();
     let token = random_token();
     let t = now();
     let name: Option<String> = db
         .query_row(
-            "UPDATE invites SET token = ?1, expires = ?2 WHERE id = ?3 RETURNING name",
-            params![hash_token(&token), t + INVITE_DAYS * 86400, id],
+            "UPDATE invites SET token = ?1, expires = ?2, link = ?4 WHERE id = ?3 RETURNING name",
+            params![
+                hash_token(&token),
+                t + INVITE_DAYS * 86400,
+                id,
+                app.vault.seal(&token)
+            ],
             |r| r.get(0),
         )
         .optional()

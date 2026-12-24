@@ -75,6 +75,8 @@ export type Invite = {
 	projects: string[];
 	created: number;
 	expires: number;
+	/** The unused link's token; null for invites made before links were kept. */
+	token: string | null;
 };
 
 export type Project = {
