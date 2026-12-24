@@ -827,7 +827,12 @@ mod tests {
             assert_eq!(port_key(bad), None, "{bad}");
         }
         assert_eq!(landing(Some("/a?b=1&c=2")), "/a?b=1&c=2");
-        for away in ["//evil.com", "/\\evil.com", "https://evil.com", ""] {
+        for away in [
+            "//evil.example.com",
+            "/\\evil.example.com",
+            "https://evil.example.com",
+            "",
+        ] {
             assert_eq!(landing(Some(away)), "/", "{away}");
         }
     }
