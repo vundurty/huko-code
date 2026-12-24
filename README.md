@@ -62,7 +62,8 @@ in `phase0/`, on the server.
 ## Licence
 
 huko {c}ode is made by **Sudeep Vundurty**. huko {c}ode is a brand of
-**Shepherd Games, India**.
+**Shepherd Games, India**. What you may do with the name and the {c} tile:
+[code.huko.in/names](https://code.huko.in/names).
 
 Copyright (C) 2026 Sudeep Vundurty.
 

@@ -43,13 +43,22 @@ fn db_err(e: rusqlite::Error) -> Err {
     err(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string())
 }
 
-/// A chat's title: the first line of its first message, cut at a word.
+/// A chat's title: the first sentence of its first message (or its first
+/// line), cut at a word. No AI: a title isn't worth an AI call on every chat.
 pub fn title_of(message: &str) -> String {
-    let line = message
+    let mut line = message
         .lines()
         .map(str::trim)
         .find(|l| !l.is_empty())
         .unwrap_or("New chat");
+    // "The add button is tiny. Make it…" → "The add button is tiny".
+    if let Some(i) = line
+        .char_indices()
+        .find(|&(i, c)| ".!?".contains(c) && i >= 12 && line[i + 1..].starts_with(' '))
+        .map(|(i, _)| i)
+    {
+        line = line[..i].trim_end();
+    }
     if line.chars().count() <= 60 {
         return line.to_string();
     }
@@ -732,6 +741,20 @@ mod tests {
         assert!(t.ends_with('…') && t.chars().count() <= 61, "{t}");
         assert!(!t.contains(",…"));
         assert_eq!(title_of(""), "New chat");
+        assert_eq!(
+            title_of("The Add button is tiny on my phone. Make it as tall as the text box."),
+            "The Add button is tiny on my phone"
+        );
+        // A short opener isn't a title on its own; a dot inside a word isn't an end.
+        assert_eq!(title_of("Hi. Fix the login page"), "Hi. Fix the login page");
+        assert_eq!(
+            title_of("Update index.html so it loads faster"),
+            "Update index.html so it loads faster"
+        );
+        assert_eq!(
+            title_of("Why does sign-in fail? It says 500."),
+            "Why does sign-in fail"
+        );
     }
 
     #[test]
