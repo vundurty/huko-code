@@ -135,7 +135,7 @@
 		if (!i.token) return;
 		navigator.clipboard.writeText(joinLink(i.token)).then(
 			() => toast.success(`Link for ${i.name} copied`),
-			() => toast.error("Couldn't copy here. Use ⋯ → Replace link to see a link.")
+			() => toast.error("Couldn't copy here. Use ⋯ → Make a new link to see one.")
 		);
 	}
 	// A new link for an invite: the old one stops working (for a link sent to
@@ -278,6 +278,8 @@
 									<div class="flex justify-end gap-1">
 										{#if i.token}
 											<Button variant="outline" size="sm" onclick={() => copyLink(i)}><Copy /> Copy link</Button>
+										{:else}
+											<Button variant="outline" size="sm" onclick={() => renew(i)}><Copy /> Make a new link</Button>
 										{/if}
 										<DropdownMenu.Root>
 											<DropdownMenu.Trigger>
@@ -286,7 +288,7 @@
 												{/snippet}
 											</DropdownMenu.Trigger>
 											<DropdownMenu.Content align="end">
-												<DropdownMenu.Item onSelect={() => renew(i)}>Replace link</DropdownMenu.Item>
+												<DropdownMenu.Item onSelect={() => renew(i)}>Make a new link</DropdownMenu.Item>
 												<DropdownMenu.Item variant="destructive" onSelect={() => cancel(i)}>Cancel invite</DropdownMenu.Item>
 											</DropdownMenu.Content>
 										</DropdownMenu.Root>
