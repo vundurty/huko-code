@@ -63,8 +63,8 @@ project's release key; your server keeps the key list it was installed with
 (`~/.config/huko-code/release-signers` of the `code` user), so a changed
 repository can't hand it a version the project didn't sign.
 
-**Backups:** one a day and whenever you ask (Backups in the console), kept
-on the server, encrypted. They open only with the **recovery key**: download
+**Backups:** one a day (at 00:00 UTC, or the time you set) and whenever you
+ask (Backups in the console), kept on the server, encrypted. They open only with the **recovery key**: download
 it once and keep it away from the server. **Copies off the server** (Backups →
 Set up): any S3-compatible storage (Backblaze B2, Cloudflare R2, Hetzner Object
 Storage, AWS S3…) gets each backup too, still encrypted, and keeps what the

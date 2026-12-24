@@ -202,6 +202,8 @@ export type BackupsOverview = {
 	backups: Backup[];
 	recovery_key_at: number | null;
 	error: string | null;
+	/** When the daily backup is made: HH:MM, UTC. */
+	time: string;
 	keep_daily: number;
 	keep_asked: number;
 	keep_update: number;

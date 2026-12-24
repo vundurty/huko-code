@@ -1,4 +1,5 @@
-//! Backups (M7). Every day, and whenever the owner asks, Code writes one file
+//! Backups (M7). Every day at a set time (00:00 UTC unless the owner picks
+//! another), and whenever the owner asks, Code writes one file
 //! to its backups folder (`BACKUP_DIR`, default `/backups`, a volume of its
 //! own): a copy of the database (made with `VACUUM INTO`, consistent while
 //! Code runs), the server's copies of the projects (`repos/`, `views/`) and
@@ -44,6 +45,7 @@ const KEEP_DAILY: usize = 7;
 const KEEP_ASKED: usize = 5;
 const KEEP_UPDATE: usize = 3;
 const LABEL: &str = "backup v1";
+const DAILY_TIME: &str = "00:00";
 
 type Err = (StatusCode, Json<Value>);
 
@@ -378,7 +380,32 @@ pub async fn make_from(
         .ok_or_else(|| "The backup didn't appear.".into())
 }
 
-/// Called every minute: a daily backup when the newest is a day old.
+/// `HH:MM` as minutes after midnight, UTC.
+fn minutes(s: &str) -> Option<i64> {
+    let (h, m) = s.split_once(':')?;
+    let two = |p: &str| p.len() == 2 && p.bytes().all(|b| b.is_ascii_digit());
+    if !two(h) || !two(m) {
+        return None;
+    }
+    let (h, m): (i64, i64) = (h.parse().ok()?, m.parse().ok()?);
+    (h < 24 && m < 60).then_some(h * 60 + m)
+}
+
+/// When the daily backup is made, `HH:MM` in UTC.
+fn daily_time(db: &rusqlite::Connection) -> String {
+    crate::ai::setting(db, "backup_time")
+        .filter(|v| minutes(v).is_some())
+        .unwrap_or_else(|| DAILY_TIME.into())
+}
+
+/// The last time the daily backup's hour came round, at or before `t`.
+fn last_slot(t: i64, minutes: i64) -> i64 {
+    let at = minutes * 60;
+    (t - at).div_euclid(86_400) * 86_400 + at
+}
+
+/// Called every minute: a daily backup when none was made since its time last
+/// came round. A server that was off at that time makes it once it's back.
 pub async fn due(app: &App) {
     let newest = list()
         .into_iter()
@@ -386,11 +413,15 @@ pub async fn due(app: &App) {
         .map(|b| b.at)
         .unwrap_or(0);
     // After a failure, wait an hour before trying again.
-    let failed: i64 = crate::ai::setting(&app.db(), "backup_error")
-        .and_then(|v| v.split(' ').next()?.parse().ok())
-        .unwrap_or(0);
+    let (failed, at) = {
+        let db = app.db();
+        let failed: i64 = crate::ai::setting(&db, "backup_error")
+            .and_then(|v| v.split(' ').next()?.parse().ok())
+            .unwrap_or(0);
+        (failed, minutes(&daily_time(&db)).unwrap_or(0))
+    };
     let t = now();
-    if t - newest >= 86_400 && t - failed >= 3600 {
+    if newest < last_slot(t, at) && t - failed >= 3600 {
         let _ = make(app, "daily").await;
     }
 }
@@ -405,11 +436,42 @@ pub async fn overview(State(app): State<Shared>, _: Owner) -> Json<Value> {
         "backups": list(),
         "recovery_key_at": saved,
         "error": error,
+        "time": daily_time(&db),
         "keep_daily": KEEP_DAILY,
         "keep_asked": KEEP_ASKED,
         "keep_update": KEEP_UPDATE,
         "offsite": crate::offsite::overview(&db),
     }))
+}
+
+#[derive(Deserialize)]
+pub struct SetTime {
+    time: String,
+}
+
+/// Sets when the daily backup is made (`HH:MM`, UTC).
+pub async fn set_time(
+    State(app): State<Shared>,
+    Owner(me): Owner,
+    Json(b): Json<SetTime>,
+) -> Result<Json<Value>, Err> {
+    if minutes(&b.time).is_none() {
+        return Err(err(StatusCode::BAD_REQUEST, "Give a time like 00:00."));
+    }
+    let db = app.db();
+    crate::ai::set_setting(&db, "backup_time", Some(&b.time)).map_err(|e| {
+        err(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            &format!("Couldn't save the time: {e}"),
+        )
+    })?;
+    audit(
+        &db,
+        Some(&me.name),
+        "Changed the daily backup time",
+        &format!("{} UTC", b.time),
+    );
+    Ok(Json(json!({ "time": b.time })))
 }
 
 pub async fn make_now(State(app): State<Shared>, Owner(me): Owner) -> Result<Json<Value>, Err> {
@@ -812,6 +874,23 @@ fn copy_dir(from: &FsPath, to: &FsPath) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn daily_times() {
+        assert_eq!(minutes("00:00"), Some(0));
+        assert_eq!(minutes("23:59"), Some(1439));
+        for bad in ["24:00", "12:60", "1:00", "+1:00", "", "noon", "12:00:00"] {
+            assert_eq!(minutes(bad), None, "{bad}");
+        }
+        let day = 86_400 * 20_000;
+        // Midnight: from the minute itself until the next one.
+        assert_eq!(last_slot(day, 0), day);
+        assert_eq!(last_slot(day + 86_399, 0), day);
+        // 18:30: before it, yesterday's; after it, today's.
+        let at = 18 * 60 + 30;
+        assert_eq!(last_slot(day + 3600, at), day - 86_400 + at * 60);
+        assert_eq!(last_slot(day + at * 60, at), day + at * 60);
+    }
 
     #[test]
     fn names() {

@@ -277,7 +277,7 @@ async fn main() {
         }
     });
 
-    // A backup a day (backups.rs), checked every minute.
+    // A backup a day at its set time (backups.rs), checked every minute.
     let bk = app.clone();
     tokio::spawn(async move {
         let mut tick = tokio::time::interval(Duration::from_secs(60));
@@ -317,6 +317,7 @@ async fn main() {
         .route("/server", get(server::overview))
         .route("/server/share", post(server::set_share))
         .route("/backups", get(backups::overview).post(backups::make_now))
+        .route("/backups/time", put(backups::set_time))
         .route("/backups/recovery-key", post(backups::recovery_key))
         .route("/backups/offsite", put(offsite::set).delete(offsite::stop))
         .route("/backups/{name}", get(backups::download))

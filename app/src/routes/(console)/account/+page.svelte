@@ -202,7 +202,7 @@
 						<code class="bg-muted rounded-md border p-2 text-center font-mono text-xs break-all">{secret.match(/.{1,4}/g)?.join(' ')}</code>
 					</div>
 					<div class="grid gap-2">
-						<Label for="tcode">Code from the app</Label>
+						<Label for="tcode">Code from the authenticator app</Label>
 						<Input id="tcode" bind:value={code} autocomplete="one-time-code" inputmode="numeric" class="font-mono tracking-widest" required />
 					</div>
 				{:else}

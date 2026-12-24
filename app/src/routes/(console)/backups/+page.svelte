@@ -2,6 +2,7 @@
 	// Backups (owner only): the list, "Back up now", downloads, and the
 	// recovery key that opens them (password and code asked again).
 	import { toast } from 'svelte-sonner';
+	import Clock from '@lucide/svelte/icons/clock';
 	import Cloud from '@lucide/svelte/icons/cloud';
 	import Download from '@lucide/svelte/icons/download';
 	import KeyRound from '@lucide/svelte/icons/key-round';
@@ -37,6 +38,38 @@
 			toast.error((e as Error).message);
 		} finally {
 			making = false;
+		}
+	}
+
+	// When the daily one is made: kept in UTC, shown in the owner's time too.
+	let timeOpen = $state(false);
+	let time = $state('');
+	let timeError = $state('');
+	let timeBusy = $state(false);
+	const local = (utc: string) => {
+		const [h, m] = utc.split(':').map(Number);
+		const d = new Date();
+		d.setUTCHours(h, m, 0, 0);
+		return d.toLocaleTimeString(undefined, { timeStyle: 'short' });
+	};
+	function changeTime() {
+		time = o?.time ?? '00:00';
+		timeError = '';
+		timeOpen = true;
+	}
+	async function saveTime(e: SubmitEvent) {
+		e.preventDefault();
+		timeBusy = true;
+		timeError = '';
+		try {
+			await api('/backups/time', { method: 'PUT', body: { time } });
+			timeOpen = false;
+			toast.success('Backup time saved');
+			await load();
+		} catch (err) {
+			timeError = (err as Error).message;
+		} finally {
+			timeBusy = false;
 		}
 	}
 
@@ -167,6 +200,14 @@
 
 	{#if o}
 		<div class="flex items-center gap-3 max-md:border-b max-md:px-4 max-md:py-3 md:rounded-lg md:border md:p-4">
+			<Clock class="text-muted-foreground size-5 shrink-0" />
+			<div class="min-w-0 flex-1">
+				<p class="text-sm font-medium">Daily backup</p>
+				<p class="text-muted-foreground truncate text-xs">{o.time} UTC · {local(o.time)} your time</p>
+			</div>
+			<Button variant="outline" size="sm" onclick={changeTime} aria-label="Change the daily backup time">Change</Button>
+		</div>
+		<div class="flex items-center gap-3 max-md:border-b max-md:px-4 max-md:py-3 md:rounded-lg md:border md:p-4">
 			<Cloud class="text-muted-foreground size-5 shrink-0" />
 			<div class="min-w-0 flex-1">
 				<p class="text-sm font-medium">Copies off this server</p>
@@ -233,7 +274,7 @@
 			<Dialog.Title>Recovery key</Dialog.Title>
 			<Dialog.Description>
 				With it, any backup can be read. Keep it away from this server and never share it. Your password first{session.me?.two_step
-					? ', and a code from your app'
+					? ', and a code from your authenticator app'
 					: ''}.
 			</Dialog.Description>
 		</Dialog.Header>
@@ -245,7 +286,7 @@
 			</div>
 			{#if session.me?.two_step}
 				<div class="grid gap-2">
-					<Label for="tcode">Code from the app</Label>
+					<Label for="tcode">Code from the authenticator app</Label>
 					<Input id="tcode" bind:value={code} autocomplete="one-time-code" inputmode="numeric" class="font-mono tracking-widest" required />
 				</div>
 			{/if}
@@ -253,6 +294,26 @@
 			<Dialog.Footer>
 				<Button type="button" variant="outline" onclick={() => (open = false)}>Cancel</Button>
 				<Button type="submit" disabled={busy || !password}><Download /> Download</Button>
+			</Dialog.Footer>
+		</form>
+	</Dialog.Content>
+</Dialog.Root>
+
+<Dialog.Root bind:open={timeOpen}>
+	<Dialog.Content>
+		<Dialog.Header>
+			<Dialog.Title>Daily backup time</Dialog.Title>
+			<Dialog.Description>{time ? `${local(time)} your time` : 'Pick a time'}</Dialog.Description>
+		</Dialog.Header>
+		<form class="grid gap-4" onsubmit={saveTime}>
+			<div class="grid gap-2">
+				<Label for="btime">Time (UTC)</Label>
+				<Input id="btime" type="time" bind:value={time} required />
+			</div>
+			{#if timeError}<p class="text-destructive text-sm" role="alert">{timeError}</p>{/if}
+			<Dialog.Footer>
+				<Button type="button" variant="outline" onclick={() => (timeOpen = false)}>Cancel</Button>
+				<Button type="submit" disabled={timeBusy || !time}>Save</Button>
 			</Dialog.Footer>
 		</form>
 	</Dialog.Content>
@@ -301,7 +362,7 @@
 			</div>
 			{#if session.me?.two_step}
 				<div class="grid gap-2">
-					<Label for="ocode">Code from the app</Label>
+					<Label for="ocode">Code from the authenticator app</Label>
 					<Input id="ocode" bind:value={off.code} autocomplete="one-time-code" inputmode="numeric" class="font-mono tracking-widest" required />
 				</div>
 			{/if}

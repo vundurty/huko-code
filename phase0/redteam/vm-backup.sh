@@ -41,6 +41,21 @@ done
 [ "$(code -b $M -H "$H" -X POST -d '{"password":"bk-password-123"}' https://code.localhost/api/backups/recovery-key)" = 403 ] && ok "member refused: recovery key" || bad "member got the recovery key"
 [ "$(code https://code.localhost/api/backups)" = 401 ] && ok "signed out refused" || bad "signed out got backups"
 
+# The daily backup's time: 00:00 UTC unless set, owner only, odd values refused.
+WAS=$(api /backups | jq -r .time)
+[[ "$WAS" =~ ^[0-9]{2}:[0-9]{2}$ ]] && ok "daily backup at $WAS UTC" || bad "daily time: $WAS"
+[ "$(code -b $M -H "$H" -X PUT -d '{"time":"01:00"}' https://code.localhost/api/backups/time)" = 403 ] && ok "member refused: backup time" || bad "member set the backup time"
+for t in 24:00 12:60 noon ''; do
+  post /backups/time "{\"time\":\"$t\"}" PUT | jq -e .error >/dev/null && ok "refused time '$t'" || bad "accepted time '$t'"
+done
+# The next minute as its time: one is made then (not before: a backup made
+# this very minute, like the one after a start, would already count).
+DAILY() { api /backups | jq -r '[.backups[] | select(.kind == "daily")][0].name // "none"'; }
+BEFORE=$(DAILY); post /backups/time "{\"time\":\"$(date -u -d "+1 minute" +%H:%M)\"}" PUT >/dev/null
+for _ in $(seq 65); do [ "$(DAILY)" != "$BEFORE" ] && break; sleep 2; done
+[ "$(DAILY)" != "$BEFORE" ] && ok "daily backup made at its time" || bad "no daily backup at its time"
+AFTER=$(DAILY); T0=$SECONDS   # looked at again below, a minute on
+
 # Make one.
 B=$(post /backups)
 NAME=$(echo "$B" | jq -r '.name // empty')
@@ -87,6 +102,11 @@ ls ~/bk-un | grep -qE '^(w|c)\.tar\.gz' && bad "refused unpacks left files: $(ls
 inapi 'ls -a /keys' | grep -q unpack-key && bad "the key copy stayed in /keys" || ok "no key copy left in /keys"
 rm -rf ~/bk-un
 
+# The daily check has run again since: still one.
+left=$((65 - (SECONDS - T0))); [ $left -gt 0 ] && sleep $left
+[ "$(DAILY)" = "$AFTER" ] && ok "and only one" || bad "a second daily backup followed"
+post /backups/time "{\"time\":\"$WAS\"}" PUT | jq -e --arg t "$WAS" '.time == $t' >/dev/null && ok "time put back" || bad "time not put back"
+
 # Change things after the backup.
 inv after-backup >/dev/null
 api /people | jq -e '.invites | map(.name) | index("after-backup") != null' >/dev/null && ok "made an invite after the backup" || bad "invite"
@@ -119,6 +139,7 @@ api /people | jq -e '(.people | map(.username) | index("bkm")) != null' >/dev/nu
 api /projects | jq -e '.projects | length > 0' >/dev/null && ok "projects there" || bad "projects missing"
 ASIDE_AFTER=$(inapi 'ls /data | grep -c before-restore; ls /keys | grep -c before-restore' | paste -sd' ')
 [ "$ASIDE_AFTER" = "$((${ASIDE_BEFORE% *} + 1)) $((${ASIDE_BEFORE#* } + 1))" ] && ok "what it replaced is kept aside" || bad "aside folders: $ASIDE_BEFORE -> $ASIDE_AFTER"
+post /backups/time "{\"time\":\"$WAS\"}" PUT >/dev/null   # the restored copy had the test's time
 inapi 'ls -A /backups /keys' | grep -q '^\.restore' && bad "leftover restore files: $(inapi 'ls -A /backups /keys')" || ok "no leftover key or backup copies"
 # (Workspace numbers carrying on is checked by the unit test
 # restored_numbers_carry_on_and_sign_ins_end.)
