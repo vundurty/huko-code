@@ -23,6 +23,7 @@ mod previews;
 mod projects;
 mod reviews;
 mod rules;
+mod server;
 mod twostep;
 mod vault;
 mod views;
@@ -313,6 +314,7 @@ async fn main() {
         .route("/invites", post(people::create_invite))
         .route("/invites/{id}", delete(people::cancel_invite))
         .route("/invites/{id}/link", post(people::renew_invite))
+        .route("/server", get(server::overview))
         .route("/backups", get(backups::overview).post(backups::make_now))
         .route("/backups/recovery-key", post(backups::recovery_key))
         .route("/backups/offsite", put(offsite::set).delete(offsite::stop))

@@ -51,3 +51,10 @@ export function tokens(n: number | null | undefined): string {
 	if (n >= 1000) return `${Math.round(n / 1000)}k`;
 	return String(n);
 }
+
+/** Megabytes → "768 MB", "1.5 GB", "38 GB". */
+export function gb(mb: number): string {
+	if (mb < 1000) return `${Math.max(0, Math.round(mb))} MB`;
+	const g = mb / 1024;
+	return `${g < 10 ? g.toFixed(1).replace(/\.0$/, '') : Math.round(g)} GB`;
+}

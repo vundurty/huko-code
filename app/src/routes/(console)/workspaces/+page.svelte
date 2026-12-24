@@ -2,6 +2,7 @@
 	import { toast } from 'svelte-sonner';
 	import SquareTerminal from '@lucide/svelte/icons/square-terminal';
 	import PageHeader from '#lib/components/PageHeader.svelte';
+	import ServerCard from '#lib/components/ServerCard.svelte';
 	import { api, type Workspace, type Workspaces } from '#lib/api.ts';
 	import { Badge } from '#lib/components/ui/badge/index.ts';
 	import { Button } from '#lib/components/ui/button/index.ts';
@@ -66,7 +67,8 @@
 		: 'VS Code in the browser, one per person per project'}
 />
 
-<div class="p-4 md:p-6">
+<div class="grid gap-4 p-4 md:p-6">
+	{#if owner}<ServerCard />{/if}
 	{#if error}
 		<p class="text-destructive text-sm">{error}</p>
 	{:else if data && !data.available}

@@ -110,6 +110,20 @@ export type Workspace = {
 };
 export type Workspaces = { workspaces: Workspace[]; max: number; idle_minutes: number; available: boolean };
 
+export type Server = {
+	ram: { total_mb: number; used_mb: number; swap_total_mb: number; swap_used_mb: number } | null;
+	disk: { total_mb: number; used_mb: number } | null;
+	code: {
+		workspaces_running: number;
+		workspaces_max: number;
+		workspaces_used_mb: number;
+		workspace_memory_mb: number;
+		previews_running: number;
+		previews_max: number;
+		preview_memory_mb: number;
+	} | null;
+};
+
 export type Member = {
 	id: number;
 	name: string;

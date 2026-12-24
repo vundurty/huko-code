@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ago, initials, repoName, until } from './format.ts';
+import { ago, initials, repoName, until, gb } from './format.ts';
 
 describe('format', () => {
 	it('says how long ago', () => {
@@ -17,5 +17,16 @@ describe('format', () => {
 		expect(initials('Asha Kumar')).toBe('AK');
 		expect(initials('ravi')).toBe('R');
 		expect(repoName('yourteam/shop-web')).toBe('shop-web');
+	});
+});
+
+describe('gb', () => {
+	it('shows MB below a gigabyte, one decimal below 10 GB, whole above', () => {
+		expect(gb(768)).toBe('768 MB');
+		expect(gb(1536)).toBe('1.5 GB');
+		expect(gb(3788)).toBe('3.7 GB');
+		expect(gb(2048)).toBe('2 GB');
+		expect(gb(38 * 1024 + 300)).toBe('38 GB');
+		expect(gb(-5)).toBe('0 MB');
 	});
 });

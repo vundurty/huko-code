@@ -646,8 +646,13 @@ async fn status(State(r): State<Shared>, h: HeaderMap) -> Response {
             for s in all.iter_mut().filter(|s| s.running) {
                 s.memory_mb = memory_mb(&r, s.id).await;
             }
-            Json(json!({ "workspaces": all, "max": r.max, "idle_minutes": r.idle / 60 }))
-                .into_response()
+            Json(json!({
+                "workspaces": all, "max": r.max, "idle_minutes": r.idle / 60,
+                "workspace_memory_mb": r.memory / 1_048_576,
+                "max_previews": r.max_previews,
+                "preview_memory_mb": r.preview_memory / 1_048_576,
+            }))
+            .into_response()
         }
         Err(e) => deny(StatusCode::INTERNAL_SERVER_ERROR, &e),
     }

@@ -55,8 +55,15 @@ pub struct Running {
 #[derive(Deserialize)]
 pub(crate) struct RunnerList {
     pub workspaces: Vec<Running>,
-    max: usize,
+    pub max: usize,
     idle_minutes: i64,
+    /// Each workspace's and preview's memory limit (older runners: 0).
+    #[serde(default)]
+    pub workspace_memory_mb: i64,
+    #[serde(default)]
+    pub max_previews: usize,
+    #[serde(default)]
+    pub preview_memory_mb: i64,
 }
 
 impl Runner {
