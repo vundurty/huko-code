@@ -14,7 +14,7 @@ RUN npm install -g "@anthropic-ai/claude-code@${AGENT_VERSION}" opencode-ai @ope
  && rm -rf /root/.npm \
  && mkdir -p /workspace && chown node:node /workspace
 
-# A small Vite app check.sh copies in for its preview tests.
+# A small demo app (redteam/vm-seed.sh seeds the VM test project from this folder).
 COPY --chown=node:node template /opt/template
 
 # The node user (uid 1000) owns only $HOME and /workspace, both mounted writable.
