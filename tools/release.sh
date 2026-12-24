@@ -9,6 +9,9 @@
 # without the checks passing and this key.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+# cargo is often only on the PATH of login shells.
+command -v cargo >/dev/null || PATH="$HOME/.cargo/bin:$PATH"
+command -v cargo >/dev/null || { echo "Install Rust (cargo) first." >&2; exit 1; }
 v=${1:-}
 [[ "$v" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "Usage: tools/release.sh 1.2.3" >&2; exit 1; }
 key=$(git config user.signingkey || true)
