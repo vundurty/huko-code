@@ -63,7 +63,7 @@ jobs:
       - run: npm run build
 
   scripts:
-    name: Shell scripts (syntax)
+    name: Shell scripts (syntax) and outside addresses
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -75,3 +75,5 @@ jobs:
           status=0
           while IFS= read -r f; do bash -n "$f" || status=1; done < <(git ls-files '*.sh')
           exit $status
+      - name: Outside addresses (every one listed in tools/outside-addresses.txt)
+        run: tools/check-outside.sh

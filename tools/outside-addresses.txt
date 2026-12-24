@@ -1,0 +1,49 @@
+# Every outside address huko {c}ode's code names, and why.
+# tools/check-outside.sh (run by GitHub's checks on every change) fails if
+# the code names one that isn't here. Keep this list and README's
+# "What Code sends, and to whom" in step.
+#
+# Not listed, because they never leave the server: names without a dot
+# (Code's own containers: api, runner, model-proxy, pkg-proxy), localhost,
+# private and loopback addresses, and made-up names for tests and examples
+# (example.com, *.example, *.invalid).
+#
+# address                              why
+
+# AI providers: only the ones the owner adds a key for, with that key.
+api.anthropic.com                      AI calls, with the owner's or member's own key
+api.openai.com                         AI calls, with the owner's or member's own key
+api.deepseek.com                       AI calls, with the owner's or member's own key
+api.moonshot.ai                        AI calls, with the owner's or member's own key
+generativelanguage.googleapis.com      AI calls (Google Gemini), with the owner's or member's own key
+openrouter.ai                          AI calls if the owner adds an OpenRouter key; and its public model price list, once a day, with no key and no data (so Spend shows dollars)
+
+# The owner's projects, and Code's own updates.
+github.com                             the owner's project repos (deploy key they add); Code's own releases; code-server download when the workspace image is built
+www.github.com                         same as github.com (repo addresses people paste)
+
+# Packages and tools, fetched on the owner's server.
+registry.npmjs.org                     npm packages, only through Code's package proxy
+open-vsx.org                           the Claude Code VS Code extension, when the workspace image is built
+download.docker.com                    Docker itself, once, by install.sh
+
+# Off-server backup copies: only if the owner sets them up, to storage they pick.
+s3.eu-central-003.backblazeb2.com      an example shown in the Backups dialog; copies go to whatever address the owner enters, encrypted
+
+# Text only: links people can click, never fetched by Code.
+code.huko.in                           install.sh's own address, in its usage line
+opencode.ai                            the "$schema" line in opencode's settings file (a name, not fetched)
+www.gnu.org                            the licence link on the About page
+svelte.dev                             a link in a code comment
+shadcn-svelte.com                      a link in the UI kit's settings (build tool only)
+openfontlicense.org                    in the fonts' licence text
+scripts.sil.org                        in the fonts' licence text
+
+# Software downloads that aren't written as web addresses (image names and
+# package tools). Not checked by the script; listed so the picture is whole.
+#   Docker Hub (node, rust, debian, caddy, alpine images), gcr.io (distroless
+#   images), deb.debian.org / Ubuntu mirrors (apt), crates.io (Rust build),
+#   registry.npmjs.org (console build). Only software comes in.
+
+# Safety checks only.
+1.1.1.1                                check.sh proves the sandbox can NOT reach it

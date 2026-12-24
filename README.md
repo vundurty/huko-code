@@ -67,6 +67,48 @@ downloaded from your storage works the same).
 `docker compose -f compose.yaml -f try.yaml exec api code-api reset-two-step <username>`
 in `phase0/`, on the server.
 
+## What Code sends, and to whom
+
+Nothing comes to us. Code has no telemetry, no usage reports and no "phone
+home", and the huko project runs no server that receives anything from
+yours. VS Code in the browser, Claude Code and opencode in workspaces have
+their own telemetry turned off too.
+
+Your server talks only to:
+
+- **The AI providers you add a key for** (Anthropic, OpenAI, DeepSeek,
+  Moonshot, Google, OpenRouter, or your own local model server), with your
+  key or a member's own. Keys are encrypted on your server and only ever go
+  to the provider they belong to. Each AI request carries what the agent is
+  working on (that's how agents work), so pick providers you trust, or a
+  local model.
+- **GitHub:** your project repos (with the deploy key you add), and Code's
+  own signed releases when you run `update.sh`.
+- **npm's registry**, for packages, through Code's package proxy only.
+- **OpenRouter's public price list**, once a day, so Spend can show dollars.
+  No key and no data go with it.
+- **Software downloads** while installing, updating or building: Docker,
+  base images (Docker Hub, Google's gcr.io), Debian/Ubuntu packages, Rust
+  crates and npm packages for building Code, code-server and the Claude Code
+  extension. Software comes in; nothing of yours goes out.
+- **Your backup storage**, only if you set up copies off the server, and
+  only encrypted backups.
+
+Workspaces, chats, previews and checks have **no internet at all**: they can
+reach only the AI proxy (which forwards only to the providers you added; the
+keys themselves never enter a workspace) and the package proxy. So beyond
+those AI requests, neither your team's code nor an agent in a workspace can
+send anything anywhere.
+
+The full list, with the reason for each address, is
+[tools/outside-addresses.txt](tools/outside-addresses.txt). GitHub's checks
+run [tools/check-outside.sh](tools/check-outside.sh) on every change and
+fail if the code names an address that isn't on it, so a new one can't slip
+in unseen. You can also read [install.sh](install.sh) before running it:
+`curl -fsSL https://code.huko.in/install.sh -o install.sh`, read it, then
+`sudo bash install.sh code.example.com`. (code.huko.in only forwards to this
+repo's copy on GitHub; like any website, it sees the visit, nothing more.)
+
 ## Licence
 
 huko {c}ode is made by **Sudeep Vundurty**. huko {c}ode is a brand of
