@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
 # Starts Code on a server: runs the safety checks, then brings up Code at
-# https://code.<domain>, with workspaces and previews at
-# ws.<domain> and preview.<domain>. With no domain given it uses the server's IP on
-# sslip.io (code.1-2-3-4.sslip.io), which needs no DNS setup.
+# https://<address>, with workspaces at ws.<address> and previews at
+# preview.<address> (two DNS records: <address> and *.<address>). The
+# address is remembered in .env.try, so later runs need none. With no address
+# ever given it uses the server's IP on sslip.io (code.1-2-3-4.sslip.io), which
+# needs no DNS setup.
 #
-#   ./try.sh [domain]
+#   ./try.sh [address]      e.g. ./try.sh code.example.com
 #
 # Needs ~/code-secrets/deepseek_key (or another key check.sh knows). The
 # first time, it prints a setup code: open Code and enter it to become the
@@ -14,7 +16,12 @@ cd "$(dirname "$0")"
 
 # Hetzner's metadata service knows the public IP; elsewhere take the first address.
 ip=$(curl -fsS -m 3 http://169.254.169.254/hetzner/v1/metadata/public-ipv4 2>/dev/null || hostname -I | awk '{print $1}')
-DOMAIN=${1:-${ip//./-}.sslip.io}
+CODE_HOST=${1:-$(sed -n 's/^CODE_HOST=//p' .env.try 2>/dev/null | tail -1)}
+# Servers set up before addresses were remembered: Code stays where it was.
+old=$(sed -n 's/^DOMAIN=//p' .env 2>/dev/null | tail -1)
+CODE_HOST=${CODE_HOST:-${old:+code.$old}}
+CODE_HOST=${CODE_HOST:-code.${ip//./-}.sslip.io}
+[[ $CODE_HOST =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$ ]] || { echo "'$CODE_HOST' isn't a host name." >&2; exit 1; }
 
 AGENT_TASK=0 ./check.sh
 
@@ -26,21 +33,23 @@ fi
 # The proxy's token for the API's internal door (M3); older .env.try files lack it.
 grep -q '^PROXY_TOKEN=' .env.try || (umask 077; echo "PROXY_TOKEN=$(openssl rand -hex 24)" >> .env.try)
 sed -i '/^WORKSPACE_TOKEN=/d' .env.try
-{ grep -vE '^(DOMAIN|DOCKER_GID|HOST_GID|RUNNER_TOKEN|WORKSPACE_TOKEN|PROXY_TOKEN)=' .env
-  cat .env.try
-  echo "DOMAIN=$DOMAIN"
+# Code's address, kept for later runs (update.sh, restore.sh).
+sed -i '/^CODE_HOST=/d' .env.try && echo "CODE_HOST=$CODE_HOST" >> .env.try
+{ grep -vE '^(DOMAIN|CODE_HOST|DOCKER_GID|HOST_GID|RUNNER_TOKEN|WORKSPACE_TOKEN|PROXY_TOKEN)=' .env
+  grep -v '^CODE_HOST=' .env.try
+  echo "CODE_HOST=$CODE_HOST"
   echo "DOCKER_GID=$(stat -c %g /var/run/docker.sock)"; } > .env.new && mv .env.new .env && chmod 600 .env
 
 # Other names for Code (ALIASES="code.example.com other.example.com" in .env.try,
-# each pointed at this server in DNS) forward to Code's own address. They
-# only forward: Code's pages, workspaces and previews stay on one site of
-# their own, so a member's preview never sits next to the other sites on
-# those names, and the console's frames keep working.
+# each pointed at this server in DNS) forward to Code's own address, e.g. an
+# old address after a move. They only forward: Code's pages, workspaces and
+# previews all live under the one address.
 ALIASES=$(sed -n 's/^ALIASES=//p' .env | tail -1 | tr -d '"')
 : > aliases.caddy
 for h in $ALIASES; do
   [[ $h =~ ^[a-z0-9.-]+$ ]] || { echo "ALIASES: '$h' isn't a host name"; exit 1; }
-  printf '%s {\n\tredir https://code.%s{uri} 302\n}\n' "$h" "$DOMAIN" >> aliases.caddy
+  [[ $h == "$CODE_HOST" ]] && continue
+  printf '%s {\n\tredir https://%s{uri} 302\n}\n' "$h" "$CODE_HOST" >> aliases.caddy
 done
 # Caddy runs with its admin API off, so it can't reload: a changed config
 # (headers, names) gives it a new value here, and compose starts it afresh.
@@ -60,10 +69,10 @@ docker compose -f compose.yaml -f try.yaml up -d --build --wait --quiet-pull --r
 docker compose -f compose.yaml -f try.yaml rm -sf sandbox >/dev/null 2>&1 || true
 
 echo
-echo "Code:      https://code.$DOMAIN"
-for h in $ALIASES; do echo "           https://$h (forwards there)"; done
-echo "Workspaces: https://ws.$DOMAIN (opened from the console)"
-echo "Previews:  https://preview.$DOMAIN (started from the console)"
+echo "Code:       https://$CODE_HOST"
+for h in $ALIASES; do [[ $h == "$CODE_HOST" ]] || echo "            https://$h (forwards there)"; done
+echo "Workspaces: https://ws.$CODE_HOST (opened from the console)"
+echo "Previews:   https://preview.$CODE_HOST (started from the console)"
 if code=$(docker compose -f compose.yaml -f try.yaml exec -T api cat /data/setup_code 2>/dev/null); then
   echo "Setup code: $code   (enter it on the page to become the owner)"
 fi

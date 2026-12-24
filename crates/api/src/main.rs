@@ -55,7 +55,7 @@ pub struct App {
     tickets: Mutex<std::collections::HashMap<String, (i64, i64, u32)>>,
     /// Starts and stops workspaces; None when this server has no runner.
     runner: Option<workspaces::Runner>,
-    /// Where workspaces are served, e.g. ws.example.com.
+    /// Where workspaces are served, e.g. ws.code.example.com.
     ws_host: String,
     /// One-time links into a workspace: token hash -> (user id, workspace id, expires).
     ws_tickets: Mutex<std::collections::HashMap<String, (i64, i64, i64)>>,
@@ -75,7 +75,7 @@ pub struct App {
     backup_lock: tokio::sync::Mutex<()>,
     /// One round of off-server copies at a time (offsite.rs).
     offsite_lock: tokio::sync::Mutex<()>,
-    /// Where previews are served, e.g. preview.example.com.
+    /// Where previews are served, e.g. preview.code.example.com.
     preview_host: String,
     /// One-time links into a preview: token hash -> (user id, preview key, expires).
     pv_tickets: Mutex<std::collections::HashMap<String, (i64, String, i64)>>,
@@ -188,7 +188,7 @@ async fn main() {
         limiter: guard::Limiter::default(),
         tickets: Mutex::new(Default::default()),
         runner: workspaces::Runner::from_env(),
-        ws_host: env("WS_HOST", "ws.localhost"),
+        ws_host: env("WS_HOST", "ws.code.localhost"),
         ws_tickets: Mutex::new(Default::default()),
         vault: vault::Vault::open(std::path::Path::new(&env(
             "MASTER_KEY_FILE",
@@ -205,7 +205,7 @@ async fn main() {
         views_lock: tokio::sync::Mutex::new(()),
         backup_lock: tokio::sync::Mutex::new(()),
         offsite_lock: tokio::sync::Mutex::new(()),
-        preview_host: env("PREVIEW_HOST", "preview.localhost"),
+        preview_host: env("PREVIEW_HOST", "preview.code.localhost"),
         pv_tickets: Mutex::new(Default::default()),
         preview_seen: Mutex::new(Default::default()),
         filter_cache: Mutex::new(Default::default()),

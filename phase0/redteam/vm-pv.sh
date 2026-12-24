@@ -6,7 +6,7 @@
 # who may see what, the preview container's isolation, the console's Origin
 # guard, stop, and clean-up after merge and workspace delete.
 set -u
-C="curl -sk --resolve code.localhost:443:127.0.0.1 --resolve preview.localhost:443:127.0.0.1"
+C="curl -sk --resolve code.localhost:443:127.0.0.1 --resolve preview.code.localhost:443:127.0.0.1"
 H='content-type: application/json'
 J=/tmp/jar-pvo; D=/tmp/jar-pvd; P=/tmp/jar-pvp; Q=/tmp/jar-pvq; rm -f $J $D $P $Q
 ok() { echo "PASS  $1"; }
@@ -41,8 +41,8 @@ inapi "set -e
 post /projects/1/sync >/dev/null
 
 # The origin guard: writes only from the console's own page.
-R=$($C -b $J -H "$H" -H 'origin: https://preview.localhost' -H 'sec-fetch-site: same-site' -X PUT -d '{"command":"echo hi"}' -w ' %{http_code}' https://code.localhost/api/projects/1/checks)
-echo "$R" | grep -q "403" && echo "$R" | grep -q "own pages" && ok "write from preview.localhost refused: $R" || bad "origin guard: $R"
+R=$($C -b $J -H "$H" -H 'origin: https://preview.code.localhost' -H 'sec-fetch-site: same-site' -X PUT -d '{"command":"echo hi"}' -w ' %{http_code}' https://code.localhost/api/projects/1/checks)
+echo "$R" | grep -q "403" && echo "$R" | grep -q "own pages" && ok "write from preview.code.localhost refused: $R" || bad "origin guard: $R"
 R=$($C -b $J -H "$H" -H 'origin: https://code.localhost' -H 'sec-fetch-site: same-origin' -X PUT -d '{"command":""}' -w ' %{http_code}' https://code.localhost/api/projects/1/checks)
 echo "$R" | grep -q "200" && ok "same write from code.localhost allowed" || bad "console write: $R"
 
@@ -97,17 +97,17 @@ docker exec $PC sh -c 'curl -s -m 5 -o /dev/null http://api:8090/' && bad "API r
 [ "$($C -b $J -o /dev/null -w '%{http_code}' -X POST -H "$H" -d '{}' https://code.localhost/api/previews/$KEY/open)" = 404 ] && ok "owner gets no link to it" || bad "owner link"
 
 # The preview site.
-R=$($C -o /dev/null -w '%{http_code}' https://preview.localhost/); [ "$R" = 403 ] && ok "no cookie: 403 page" || bad "no cookie: $R"
-R=$($C -H "X-Huko-Upstream: pv-$KEY:3000" https://preview.localhost/web/app.txt)
+R=$($C -o /dev/null -w '%{http_code}' https://preview.code.localhost/); [ "$R" = 403 ] && ok "no cookie: 403 page" || bad "no cookie: $R"
+R=$($C -H "X-Huko-Upstream: pv-$KEY:3000" https://preview.code.localhost/web/app.txt)
 echo "$R" | grep -q "preview v2" && bad "forged upstream header reached the preview" || ok "forged X-Huko-Upstream ignored ($(echo "$R" | grep -o '<h1[^<]*' | head -1))"
 URL=$(dpost /previews/$KEY/open | jq -r .url)
-R=$($C -c $P -o /dev/null -w '%{http_code} %{redirect_url}' "$URL"); echo "$R" | grep -q "^302 https://preview.localhost/$" && ok "one-time link → cookie, back to /" || bad "link: $R"
+R=$($C -c $P -o /dev/null -w '%{http_code} %{redirect_url}' "$URL"); echo "$R" | grep -q "^302 https://preview.code.localhost/$" && ok "one-time link → cookie, back to /" || bad "link: $R"
 grep -q $'\t__Host-hp\t' $P && ok "__Host-hp cookie set" || bad "no __Host-hp cookie"
 R=$($C -c $Q -o /dev/null -w '%{http_code}' "$URL"); [ "$R" = 403 ] && ok "the link works once" || bad "reused link: $R"
-R=$($C -b $P -w ' %{http_code}' https://preview.localhost/); echo "$R" | grep -q "200$" && echo "$R" | grep -qi "<title>" && ok "page served through Caddy (Host check passed): $(echo "$R" | grep -o '<title>[^<]*' | head -1)" || bad "page: $(echo "$R" | tail -c 300)"
-$C -b $P https://preview.localhost/web/app.txt | grep -q "preview v2" && ok "the unsaved change is live in the preview" || bad "change not in preview"
-$C -b $P https://preview.localhost/server/keys.txt | grep -q "$SECRET" && ok "full project: server/keys.txt reachable through their own preview (the user's accepted risk)" || echo "NOTE  hidden file not served by the dev server"
-R=$($C --http1.1 -b $P -H "Upgrade: websocket" -H 'Connection: Upgrade' -H 'Sec-WebSocket-Version: 13' -H 'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==' -H 'Sec-WebSocket-Protocol: vite-hmr' -o /dev/null -w '%{http_code}' -m 5 "https://preview.localhost/?token=x")
+R=$($C -b $P -w ' %{http_code}' https://preview.code.localhost/); echo "$R" | grep -q "200$" && echo "$R" | grep -qi "<title>" && ok "page served through Caddy (Host check passed): $(echo "$R" | grep -o '<title>[^<]*' | head -1)" || bad "page: $(echo "$R" | tail -c 300)"
+$C -b $P https://preview.code.localhost/web/app.txt | grep -q "preview v2" && ok "the unsaved change is live in the preview" || bad "change not in preview"
+$C -b $P https://preview.code.localhost/server/keys.txt | grep -q "$SECRET" && ok "full project: server/keys.txt reachable through their own preview (the user's accepted risk)" || echo "NOTE  hidden file not served by the dev server"
+R=$($C --http1.1 -b $P -H "Upgrade: websocket" -H 'Connection: Upgrade' -H 'Sec-WebSocket-Version: 13' -H 'Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==' -H 'Sec-WebSocket-Protocol: vite-hmr' -o /dev/null -w '%{http_code}' -m 5 "https://preview.code.localhost/?token=x")
 echo "      websocket through Caddy: HTTP $R (vite wants its token; 101/400 both mean it reached vite)"
 
 # Same snapshot again: no restart.
@@ -124,21 +124,21 @@ wait_ready api $RK && ok "review preview ready" || bad "review preview not ready
 [ "$($C -b $D -o /dev/null -w '%{http_code}' https://code.localhost/api/previews/$RK)" = 200 ] && ok "the author sees their review's preview" || bad "author"
 OURL=$(post /previews/$RK/open | jq -r .url); rm -f $Q
 $C -c $Q -o /dev/null "$OURL"
-$C -b $Q https://preview.localhost/web/app.txt | grep -q "preview v2" && ok "owner's browser: the review's work" || bad "owner preview content"
+$C -b $Q https://preview.code.localhost/web/app.txt | grep -q "preview v2" && ok "owner's browser: the review's work" || bad "owner preview content"
 # The developer's cookie still shows their own preview, not the owner's.
-$C -b $P -o /dev/null -w '%{http_code}' https://preview.localhost/ | grep -q 200 && ok "developer's cookie still on their own preview" || bad "dev cookie"
+$C -b $P -o /dev/null -w '%{http_code}' https://preview.code.localhost/ | grep -q 200 && ok "developer's cookie still on their own preview" || bad "dev cookie"
 
 # Stop: the site says so.
 dpost /previews/$KEY/stop | jq -e .ok >/dev/null && ok "developer stopped their preview"
 [ -z "$(docker ps -q --filter label=huko.preview=$KEY)" ] && ok "container gone" || bad "still running"
-R=$($C -b $P -w ' %{http_code}' https://preview.localhost/); echo "$R" | grep -q "isn't running" && ok "site: 'This preview isn't running' ($(echo "$R" | tail -c 4))" || bad "stopped page: $(echo "$R" | tail -c 200)"
+R=$($C -b $P -w ' %{http_code}' https://preview.code.localhost/); echo "$R" | grep -q "isn't running" && ok "site: 'This preview isn't running' ($(echo "$R" | tail -c 4))" || bad "stopped page: $(echo "$R" | tail -c 200)"
 docker volume ls -q | grep -q "huko-pv-$KEY-work" && ok "its files kept for next time" || bad "volume gone on stop"
 
 # Merge: the review's preview goes, with its files, within a minute.
 R=$(post /reviews/$RV/merge); echo "$R" | jq -e .sha >/dev/null && ok "merged" || bad "merge: $R"
 for i in $(seq 1 45); do [ -z "$(docker ps -aq --filter label=huko.preview=$RK)" ] && ! docker volume ls -q | grep -q "huko-pv-$RK-work" && break; sleep 2; done
 [ -z "$(docker ps -aq --filter label=huko.preview=$RK)" ] && ! docker volume ls -q | grep -q "huko-pv-$RK-work" && ok "merged review's preview and files deleted" || bad "review preview left behind"
-R=$($C -b $Q -w ' %{http_code}' https://preview.localhost/); echo "$R" | grep -q "merged" && ok "owner's cookie now says: $(echo "$R" | grep -o '<p>[^<]*' | head -1 | cut -c4-)" || bad "after merge: $(echo "$R" | tail -c 200)"
+R=$($C -b $Q -w ' %{http_code}' https://preview.code.localhost/); echo "$R" | grep -q "merged" && ok "owner's cookie now says: $(echo "$R" | grep -o '<p>[^<]*' | head -1 | cut -c4-)" || bad "after merge: $(echo "$R" | tail -c 200)"
 
 # Workspace deleted: its preview's files go too.
 dpost /workspaces/$WS/reset >/dev/null

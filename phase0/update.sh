@@ -6,7 +6,7 @@
 #   3. try.sh: the safety checks, then Code started on the new version.
 # If something goes wrong, it says how to go back.
 #
-#   ./update.sh [domain]          (the same domain you gave try.sh, if any)
+#   ./update.sh               (Code stays at the address try.sh remembered)
 #
 # Run it as the user that runs try.sh, from this folder.
 # The whole script is one block, read before any of it runs: taking a

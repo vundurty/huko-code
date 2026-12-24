@@ -5,7 +5,7 @@
 # chat's own worktree, preview and review, chat-only kept off review pages,
 # stop, and the developer seeing every step.
 set -u
-C="curl -sk --resolve code.localhost:443:127.0.0.1 --resolve preview.localhost:443:127.0.0.1"
+C="curl -sk --resolve code.localhost:443:127.0.0.1 --resolve preview.code.localhost:443:127.0.0.1"
 H='content-type: application/json'
 J=/tmp/jar-m6o; M=/tmp/jar-m6c; D=/tmp/jar-m6d; P=/tmp/jar-m6p; rm -f $J $M $D $P
 ok() { echo "PASS  $1"; }
@@ -133,7 +133,7 @@ mapi /previews/$KEY | jq -e .ready | grep -q true && ok "preview ready" || bad "
 U=$(mpost /previews/$KEY/open | jq -r .url)
 $C -c $P -L -o /dev/null "$U"
 for i in 1 2 3 4 5; do
-  B=$($C -b $P https://preview.localhost/); for f in $(echo "$B" | grep -oE 'src="/[^"]+\.(jsx?|tsx?|svelte|vue)[^"]*"' | cut -d'"' -f2); do B="$B$($C -b $P "https://preview.localhost$f")"; done
+  B=$($C -b $P https://preview.code.localhost/); for f in $(echo "$B" | grep -oE 'src="/[^"]+\.(jsx?|tsx?|svelte|vue)[^"]*"' | cut -d'"' -f2); do B="$B$($C -b $P "https://preview.code.localhost$f")"; done
   echo "$B" | grep -q "Shopping list M6" && break; sleep 2
 done
 echo "$B" | grep -q "Shopping list M6" && ok "the preview serves the chat's change" || bad "change not in the preview"

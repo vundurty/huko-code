@@ -62,4 +62,4 @@ fi
 
 echo "Starting Code…"
 dc up -d --wait api runner >/dev/null
-echo "Done. Sign in again at https://$(grep -E '^DOMAIN=' .env | cut -d= -f2 | sed 's/^/code./')"
+echo "Done. Sign in again at https://$(grep -E '^CODE_HOST=' .env | cut -d= -f2)"

@@ -18,18 +18,20 @@ for more), and ports 80 and 443 open. Don't put it on a server that runs
 other things: Code runs your team's code in containers there.
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/vundurty/huko-code/main/install.sh | sudo bash -s -- example.com
+curl -fsSL https://code.huko.in/install.sh | sudo bash -s -- code.example.com
 ```
 
-Code then lives at three names: `code.example.com` (the console),
-`ws.example.com` (workspaces) and `preview.example.com` (previews). Point all
-three at the server first (three DNS records, or one wildcard `*.example.com`).
-They're separate on purpose: workspaces and previews run your team's code,
-and a site of its own keeps that code away from the console's sign-in. All
-previews share the one preview address, so there's nothing to add per
-project. To keep your main domain's names free, give a subdomain instead:
-`dev.example.com` gives `code.dev.example.com` and so on. With no name it uses
-`<ip>.sslip.io`, which needs no DNS at all. [install.sh](install.sh)
+Give the address Code should live at, e.g. `code.example.com`. Workspaces
+then live at `ws.code.example.com` and previews at `preview.code.example.com`,
+so point two DNS records at the server first: `code.example.com` and the
+wildcard `*.code.example.com`. Nothing else on your domain is touched.
+Workspaces and previews have names of their own on purpose: they run your
+team's code, and a name of its own keeps that code away from the console's
+sign-in. All previews share the one preview address, so there's nothing to
+add per project. With no address it uses `code.<ip>.sslip.io`, which needs no
+DNS at all. (The same script is at
+`https://raw.githubusercontent.com/vundurty/huko-code/main/install.sh`;
+code.huko.in only forwards there.) [install.sh](install.sh)
 installs Docker and git, turns on automatic security updates, makes a `code`
 user, gets Code and runs `phase0/try.sh`: the safety checks, then Code with
 HTTPS. It prints a setup code: open Code, enter it, and you're the owner. Then, in the console:
@@ -37,12 +39,12 @@ turn on two-step sign-in (Account), download the recovery key (Backups),
 add an AI key (Keys & models) and a project from GitHub.
 
 Settings that should last go in `phase0/.env.try`, e.g. `MAX_WORKSPACES=2`,
-`MAX_PREVIEWS=1`, `ALIASES="code.other-name.com"` (names that forward to
+`MAX_PREVIEWS=1`, `ALIASES="old-name.example.com"` (other names, e.g. an old address, that forward to
 Code), `CODEX=1` (adds OpenAI's Codex to workspaces). If you change Code and run it
 for others, set `SOURCE_URL` to where your version's source is: the About
 page links to it, as the licence asks.
 
-**Updating:** `./update.sh` (same name as you gave try.sh). It backs up
+**Updating:** `./update.sh` (Code stays at the address it remembers). It backs up
 first and stops if that fails, takes the newest **signed release** only if
 it follows on from yours, runs the checks and starts it; if anything fails
 it says how to go back. Releases (tags like `v0.2.0`) are signed with the

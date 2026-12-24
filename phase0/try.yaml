@@ -2,8 +2,8 @@
 # it with ./try.sh, which runs check.sh first and then:
 #   docker compose -f compose.yaml -f try.yaml up -d --build
 #
-# Caddy takes over the preview service: it serves Code at code.$DOMAIN,
-# workspaces at ws.$DOMAIN and previews at preview.$DOMAIN, with HTTPS. It
+# Caddy takes over the preview service: it serves Code at $CODE_HOST,
+# workspaces at ws.$CODE_HOST and previews at preview.$CODE_HOST, with HTTPS. It
 # leaves the sandbox network; the runner joins it to each workspace's and
 # preview's own network.
 #
@@ -19,7 +19,7 @@ services:
       - caddy-data:/data
     tmpfs: !override [/config]
     environment:
-      DOMAIN: ${DOMAIN:?run try.sh}
+      CODE_HOST: ${CODE_HOST:?run try.sh}
       # Changes with Caddyfile.try and aliases.caddy (try.sh), so a new config is used.
       CADDY_CONFIG: ${CADDY_CONFIG:-}
     ports: !override ["80:80", "443:443"]
@@ -41,9 +41,9 @@ services:
     security_opt: ["no-new-privileges:true"]
     restart: unless-stopped
     environment:
-      PUBLIC_HOST: code.${DOMAIN}
-      WS_HOST: ws.${DOMAIN}
-      PREVIEW_HOST: preview.${DOMAIN}
+      PUBLIC_HOST: ${CODE_HOST:?run try.sh}
+      WS_HOST: ws.${CODE_HOST}
+      PREVIEW_HOST: preview.${CODE_HOST}
       CODEX: ${CODEX:-0}
       # A changed version run for others offers its own source (AGPL section 13).
       SOURCE_URL: ${SOURCE_URL:-}
