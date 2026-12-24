@@ -36,9 +36,12 @@ for others, set `SOURCE_URL` to where your version's source is: the About
 page links to it, as the licence asks.
 
 **Updating:** `./update.sh` (same name as you gave try.sh). It backs up
-first and stops if that fails, takes the new version only if it follows on
-from yours, runs the checks and starts it; if anything fails it says how to
-go back.
+first and stops if that fails, takes the newest **signed release** only if
+it follows on from yours, runs the checks and starts it; if anything fails
+it says how to go back. Releases (tags like `v0.2.0`) are signed with the
+project's release key; your server keeps the key list it was installed with
+(`~/.config/huko-code/release-signers` of the `code` user), so a changed
+repository can't hand it a version the project didn't sign.
 
 **Backups:** one a day and whenever you ask (Backups in the console), kept
 on the server, encrypted. They open only with the **recovery key**: download

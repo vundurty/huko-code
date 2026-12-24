@@ -6,8 +6,8 @@
 # or, from a copy of this repository: sudo ./install.sh [code.example.com]
 #
 # It installs Docker (from Docker's own packages) and git, turns on automatic
-# security updates, makes a `code` user to run Code, gets Code into
-# /home/code/huko-code and runs phase0/try.sh, which runs the safety checks
+# security updates, makes a `code` user to run Code, gets the newest signed
+# release of Code into /home/code/huko-code and runs phase0/try.sh, which runs the safety checks
 # and starts Code with HTTPS. With no name it uses <ip>.sslip.io. With a
 # name, point it and ws.<name> and preview.<name> at this server first.
 #
@@ -30,7 +30,7 @@ fi
 echo "== Packages"
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -qq
-apt-get install -y -qq ca-certificates curl git openssl python3 unattended-upgrades >/dev/null
+apt-get install -y -qq ca-certificates curl git openssh-client openssl python3 unattended-upgrades >/dev/null
 # Security updates install by themselves.
 printf 'APT::Periodic::Update-Package-Lists "1";\nAPT::Periodic::Unattended-Upgrade "1";\n' > /etc/apt/apt.conf.d/20auto-upgrades
 
@@ -61,6 +61,9 @@ if [[ -f "$here/phase0/try.sh" && "$here" != /home/code/huko-code ]]; then
   mv /home/code/huko-code.new /home/code/huko-code
 elif [[ ! -d /home/code/huko-code ]]; then
   su - code -c "git clone --quiet '$REPO' huko-code"
+  # The newest signed release, not whatever is on main right now. The
+  # release keys are kept outside the checkout from here on.
+  su - code -c "cd ~/huko-code && phase0/take-release.sh --fresh"
 fi
 chown -R code:code /home/code/huko-code
 

@@ -17,6 +17,14 @@ script syntax); they must pass. Keep changes small and focused, and say in the p
 tested. Changes to anything security-related (sign-in, folder rules,
 containers, keys, backups) need a test that shows the protection holds.
 
+## Releases
+
+Servers take only releases signed with the release key (`release-signers`,
+`phase0/take-release.sh`). The maintainer makes them with
+`tools/release.sh 1.2.3`: it sets the version, waits for the checks on
+GitHub to pass, then signs and pushes the tag. Changes on `main` reach
+servers with the next release.
+
 ## Licence
 
 huko {c}ode is under AGPL-3.0 with the terms in

@@ -1,0 +1,4 @@
+# The keys huko {c}ode releases are signed with. update.sh and install.sh
+# take only tags (v1.2.3) signed by one of these. A server keeps the copy it
+# was installed with, so a changed file here does not change what it trusts.
+huko-code-releases namespaces="git" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIG1yi0TKwxv/moz9MfZZeYDTHiLU0B56dXy/sdNB/tii
