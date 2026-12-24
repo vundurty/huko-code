@@ -2,9 +2,7 @@
 # Starts Code on a server: runs the safety checks, then brings up Code at
 # https://<address>, with workspaces at ws.<address> and previews at
 # preview.<address> (two DNS records: <address> and *.<address>). The
-# address is remembered in .env.try, so later runs need none. With no address
-# ever given it uses the server's IP on sslip.io (code.1-2-3-4.sslip.io), which
-# needs no DNS setup.
+# address is remembered in .env.try, so later runs need none.
 #
 #   ./try.sh [address]      e.g. ./try.sh code.example.com
 #
@@ -14,13 +12,13 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 
-# Hetzner's metadata service knows the public IP; elsewhere take the first address.
-ip=$(curl -fsS -m 3 http://169.254.169.254/hetzner/v1/metadata/public-ipv4 2>/dev/null || hostname -I | awk '{print $1}')
-CODE_HOST=${1:-$(sed -n 's/^CODE_HOST=//p' .env.try 2>/dev/null | tail -1)}
-# Servers set up before addresses were remembered: Code stays where it was.
-old=$(sed -n 's/^DOMAIN=//p' .env 2>/dev/null | tail -1)
-CODE_HOST=${CODE_HOST:-${old:+code.$old}}
-CODE_HOST=${CODE_HOST:-code.${ip//./-}.sslip.io}
+CODE_HOST=${1:-}
+[[ -n $CODE_HOST || ! -f .env.try ]] || CODE_HOST=$(sed -n 's/^CODE_HOST=//p' .env.try | tail -1)
+if [[ -z $CODE_HOST ]]; then
+  echo "Give Code's address, e.g. ./try.sh code.example.com" >&2
+  echo "Point it and its wildcard (code.example.com and *.code.example.com) at this server first." >&2
+  exit 1
+fi
 [[ $CODE_HOST =~ ^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$ ]] || { echo "'$CODE_HOST' isn't a host name." >&2; exit 1; }
 
 AGENT_TASK=0 ./check.sh

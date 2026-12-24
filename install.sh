@@ -10,14 +10,18 @@
 # release of Code into /home/code/huko-code and runs phase0/try.sh, which runs the safety checks
 # and starts Code with HTTPS. Code lives at the address you give, with
 # workspaces at ws.<address> and previews at preview.<address>: point
-# <address> and *.<address> at this server first (two DNS records). With no
-# address it uses code.<ip>.sslip.io, which needs no DNS.
+# <address> and *.<address> at this server first (two DNS records).
 #
 # Use a server of its own for Code: it runs your team's code in containers.
 set -euo pipefail
 
 ADDRESS=${1:-}
 REPO=${HUKO_REPO:-https://github.com/vundurty/huko-code}
+if [[ -z "$ADDRESS" && ! -f /home/code/huko-code/phase0/.env.try ]]; then
+  echo "Give Code's address, e.g. ... | sudo bash -s -- code.example.com" >&2
+  echo "Point it and its wildcard (code.example.com and *.code.example.com) at this server first." >&2
+  exit 1
+fi
 [[ -z "$ADDRESS" || "$ADDRESS" =~ ^[a-z0-9.-]+\.[a-z0-9-]+$ ]] || { echo "'$ADDRESS' isn't a host name." >&2; exit 1; }
 [[ $(id -u) == 0 ]] || { echo "Run it as root (sudo)." >&2; exit 1; }
 . /etc/os-release

@@ -28,8 +28,7 @@ wildcard `*.code.example.com`. Nothing else on your domain is touched.
 Workspaces and previews have names of their own on purpose: they run your
 team's code, and a name of its own keeps that code away from the console's
 sign-in. All previews share the one preview address, so there's nothing to
-add per project. With no address it uses `code.<ip>.sslip.io`, which needs no
-DNS at all. (The same script is at
+add per project. (The same script is at
 `https://raw.githubusercontent.com/vundurty/huko-code/main/install.sh`;
 code.huko.in only forwards there.) [install.sh](install.sh)
 installs Docker and git, turns on automatic security updates, makes a `code`
