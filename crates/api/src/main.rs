@@ -315,6 +315,7 @@ async fn main() {
         .route("/invites/{id}", delete(people::cancel_invite))
         .route("/invites/{id}/link", post(people::renew_invite))
         .route("/server", get(server::overview))
+        .route("/server/share", post(server::set_share))
         .route("/backups", get(backups::overview).post(backups::make_now))
         .route("/backups/recovery-key", post(backups::recovery_key))
         .route("/backups/offsite", put(offsite::set).delete(offsite::stop))

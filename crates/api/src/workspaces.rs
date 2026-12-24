@@ -405,6 +405,7 @@ pub async fn start_for(
     } else {
         (None, Value::Null)
     };
+    let share = crate::server::share(&app.db());
     runner
         .call(
             &format!("/workspaces/{id}/start"),
@@ -412,6 +413,7 @@ pub async fn start_for(
                 "project_id": project_id, "name": me.name, "username": me.username,
                 "branch": branch, "console": format!("https://{}", app.host), "files": files,
                 "ai": ai, "view_of": view_of, "readonly": readonly, "chat_only": o.chat_only,
+                "share": share,
             })),
         )
         .await
@@ -460,6 +462,12 @@ pub async fn list(State(app): State<Shared>, me: Me) -> Result<Json<Value>, Err>
             })
         })
         .collect();
+    // With a memory share, the share decides how many fit, not MAX_WORKSPACES (0 = no count).
+    let shared = crate::server::share(&app.db())["memory_mb"]
+        .as_i64()
+        .unwrap_or(0)
+        > 0;
+    let max = if shared { 0 } else { max };
     Ok(Json(json!({
         "workspaces": out, "max": max, "idle_minutes": idle, "available": app.runner.is_some(),
     })))

@@ -918,9 +918,11 @@ pub fn start_checks(app: &Shared, review: i64) {
         let Some(runner) = app.runner.as_ref() else {
             return;
         };
+        let share = crate::server::share(&app.db());
         let res = runner
             .check(json!({
                 "project_id": project, "review": review, "commit": head, "command": command, "minutes": CHECK_MINUTES,
+                "share": share,
             }))
             .await;
         let (state, code, seconds, log) = match res {
@@ -929,7 +931,9 @@ pub fn start_checks(app: &Shared, review: i64) {
                 "error",
                 None,
                 None,
-                "The server was busy: all its workspace places are in use. Run the checks again when one is free.".to_string(),
+                v["why"].as_str().map(|w| format!("{w} Run the checks again then.")).unwrap_or_else(|| {
+                    "The server was busy: all its workspace places are in use. Run the checks again when one is free.".to_string()
+                }),
             ),
             Ok(v) => {
                 let code = v["exit_code"].as_i64();

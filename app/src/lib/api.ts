@@ -122,6 +122,10 @@ export type Server = {
 		previews_max: number;
 		preview_memory_mb: number;
 	} | null;
+	/** Code's share of the server, MB; 0 = the whole server. */
+	share: { memory_mb: number; disk_mb: number };
+	/** What Code holds now: its services' memory, the limits of what's open, its disk. */
+	using: { core_mb: number; committed_mb: number; actual_mb: number; disk_mb: number } | null;
 };
 
 export type Member = {

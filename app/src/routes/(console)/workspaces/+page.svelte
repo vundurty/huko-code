@@ -63,7 +63,7 @@
 <PageHeader
 	title="Workspaces"
 	description={data?.available
-		? `${running} of ${data.max} running · each stops after ${data.idle_minutes} minutes unused`
+		? `${running}${data.max ? ` of ${data.max}` : ''} running · each stops after ${data.idle_minutes} minutes unused`
 		: 'VS Code in the browser, one per person per project'}
 />
 

@@ -1,14 +1,22 @@
 //! The server card (owner only): the machine's memory and disk, what's in
 //! use, and how much of it Code's workspaces and previews take.
 //!
+//! **Code's share:** the owner can let Code use only part of the server
+//! (e.g. 8 GB of 32). It's kept in settings (`share_memory_mb`,
+//! `share_disk_mb`) and sent with every start; the runner refuses a start
+//! that wouldn't fit (runner's share.rs says how each is counted).
+//!
 //! Read from inside the API's container: `/proc/meminfo` there is the whole
 //! machine's (containers share the kernel), and the disk is the one holding
 //! Code's data volume, which is where Docker keeps workspaces too.
 
 use crate::auth::Owner;
-use crate::{App, Shared};
+use crate::db::audit;
+use crate::{App, Err, Shared, err};
 use axum::Json;
 use axum::extract::State;
+use axum::http::StatusCode;
+use serde::Deserialize;
 use serde_json::{Value, json};
 use std::path::Path;
 
@@ -43,8 +51,97 @@ fn disk(dir: &Path) -> Option<(u64, u64)> {
     Some((s.f_blocks as u64 * block, s.f_bavail as u64 * block))
 }
 
+/// Code's share as the runner wants it: `{memory_mb, disk_mb}`, 0 = none.
+pub fn share(db: &rusqlite::Connection) -> Value {
+    let get = |k: &str| {
+        crate::ai::setting(db, k)
+            .and_then(|v| v.parse::<i64>().ok())
+            .unwrap_or(0)
+    };
+    json!({ "memory_mb": get("share_memory_mb"), "disk_mb": get("share_disk_mb") })
+}
+
 pub async fn overview(State(app): State<Shared>, _: Owner) -> Json<Value> {
     Json(read(&app).await)
+}
+
+#[derive(Deserialize)]
+pub struct SetShare {
+    /// GB; None = the whole server.
+    memory_gb: Option<f64>,
+    disk_gb: Option<f64>,
+}
+
+/// Smallest memory share: Code's own services and one workspace.
+const SERVICES_MB: i64 = 1024;
+const MIN_DISK_MB: i64 = 10 * 1024;
+
+pub async fn set_share(
+    State(app): State<Shared>,
+    Owner(me): Owner,
+    Json(b): Json<SetShare>,
+) -> Result<Json<Value>, Err> {
+    let now = read(&app).await;
+    let total = |k: &str| now[k]["total_mb"].as_i64().unwrap_or(0);
+    let workspace = now["code"]["workspace_memory_mb"].as_i64().unwrap_or(1536);
+    let mb = |gb: Option<f64>| -> Result<Option<i64>, Err> {
+        match gb {
+            None => Ok(None),
+            Some(g) if g.is_finite() && g > 0.0 && g < 1e6 => Ok(Some((g * 1024.0).round() as i64)),
+            Some(_) => Err(err(StatusCode::BAD_REQUEST, "Give a number of GB.")),
+        }
+    };
+    let (memory, disk) = (mb(b.memory_gb)?, mb(b.disk_gb)?);
+    let gb = |m: i64| format!("{} GB", (m as f64 / 1024.0 * 10.0).round() / 10.0);
+    if let Some(m) = memory {
+        let least = SERVICES_MB + workspace;
+        if m < least {
+            return Err(err(
+                StatusCode::BAD_REQUEST,
+                &format!(
+                    "Code needs at least {} of memory: its own services and one workspace.",
+                    gb(least)
+                ),
+            ));
+        }
+        if total("ram") > 0 && m > total("ram") {
+            return Err(err(
+                StatusCode::BAD_REQUEST,
+                &format!("The server has {} of memory.", gb(total("ram"))),
+            ));
+        }
+    }
+    if let Some(d) = disk {
+        if d < MIN_DISK_MB {
+            return Err(err(
+                StatusCode::BAD_REQUEST,
+                "Code needs at least 10 GB of disk.",
+            ));
+        }
+        if total("disk") > 0 && d > total("disk") {
+            return Err(err(
+                StatusCode::BAD_REQUEST,
+                &format!("The server has {} of disk.", gb(total("disk"))),
+            ));
+        }
+    }
+    {
+        let db = app.db();
+        let set = |k: &str, v: Option<i64>| {
+            crate::ai::set_setting(&db, k, v.map(|v| v.to_string()).as_deref())
+                .map_err(|_| err(StatusCode::INTERNAL_SERVER_ERROR, "Couldn't save that."))
+        };
+        set("share_memory_mb", memory)?;
+        set("share_disk_mb", disk)?;
+        let say = |v: Option<i64>| v.map(gb).unwrap_or_else(|| "the whole server".into());
+        audit(
+            &db,
+            Some(&me.name),
+            "Set Code's share of the server",
+            &format!("memory {}, disk {}", say(memory), say(disk)),
+        );
+    }
+    Ok(Json(read(&app).await))
 }
 
 async fn read(app: &App) -> Value {
@@ -87,7 +184,12 @@ async fn read(app: &App) -> Value {
         },
         None => Value::Null,
     };
-    json!({ "ram": ram, "disk": disk, "code": code })
+    let using = match &app.runner {
+        Some(r) => r.call("/usage", None).await.ok(),
+        None => None,
+    };
+    let share = share(&app.db());
+    json!({ "ram": ram, "disk": disk, "code": code, "share": share, "using": using })
 }
 
 #[cfg(test)]

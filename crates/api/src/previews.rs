@@ -262,12 +262,13 @@ async fn run(app: &App, kind: Kind, seen: &Seen, git_ref: &str, commit: &str) ->
             .call(&format!("/previews/{}/stop", p.key), Some(json!({})))
             .await;
     }
+    let share = crate::server::share(&app.db());
     runner
         .call(
             "/previews/start",
             Some(json!({
                 "key": key, "project_id": seen.project_id, "git_ref": git_ref, "commit": commit,
-                "command": command, "port": seen.port,
+                "command": command, "port": seen.port, "share": share,
             })),
         )
         .await

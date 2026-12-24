@@ -55,6 +55,8 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
 
+mod share;
+
 struct Runner {
     docker: Docker,
     token: String,
@@ -70,6 +72,10 @@ struct Runner {
     checks: tokio::sync::Mutex<()>,
     max_previews: usize,
     preview_memory: i64,
+    /// One start at a time, so Code's share is checked against what's really there.
+    admit: tokio::sync::Mutex<()>,
+    /// Code's disk use and when it was read (share.rs).
+    disk_cache: tokio::sync::Mutex<Option<(std::time::Instant, i64)>>,
 }
 
 type Shared = Arc<Runner>;
@@ -121,6 +127,9 @@ struct Start {
     /// image's own scripts (chat turns, sends) run inside.
     #[serde(default)]
     chat_only: bool,
+    /// Code's share of the server (share.rs); 0s = none.
+    #[serde(default)]
+    share: share::Share,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -313,11 +322,17 @@ async fn start(
 
 async fn start_one(r: &Runner, id: i64, b: &Start) -> Result<(), (StatusCode, String)> {
     let fail = |e: String| (StatusCode::INTERNAL_SERVER_ERROR, e);
+    let _admit = r.admit.lock().await;
     let running = list(r).await.map_err(fail)?;
     if running.iter().any(|s| s.id == id && s.running) {
         return Ok(());
     }
-    if running.iter().filter(|s| s.running).count() >= r.max {
+    // With a memory share, the share decides how many fit; without, MAX_WORKSPACES.
+    if b.share != share::Share::default() {
+        let u = share::usage(r).await.map_err(fail)?;
+        share::fits(b.share, &u, r.memory, "workspace").map_err(|m| (StatusCode::CONFLICT, m))?;
+    }
+    if b.share.memory_mb == 0 && running.iter().filter(|s| s.running).count() >= r.max {
         return Err((
             StatusCode::CONFLICT,
             format!(
@@ -1007,6 +1022,8 @@ struct Check {
     commit: String,
     command: String,
     minutes: u64,
+    #[serde(default)]
+    share: share::Share,
 }
 
 /// Checks for a review: the image's `check.sh` in a throwaway container,
@@ -1040,8 +1057,15 @@ async fn run_check(r: &Runner, b: &Check) -> Result<serde_json::Value, String> {
     use bollard::query_parameters::{LogsOptions, RemoveVolumeOptions, WaitContainerOptions};
     let name = format!("huko-check-{}", b.review);
     let work = format!("huko-check-{}-work", b.review);
+    let admit = r.admit.lock().await;
+    if b.share != share::Share::default() {
+        let u = share::usage(r).await?;
+        if let Err(m) = share::fits(b.share, &u, r.memory, "check") {
+            return Ok(json!({ "busy": true, "why": m }));
+        }
+    }
     let busy = list(r).await?.iter().filter(|s| s.running).count();
-    if busy >= r.max {
+    if b.share.memory_mb == 0 && busy >= r.max {
         return Ok(json!({ "busy": true }));
     }
     let _ = r
@@ -1173,6 +1197,7 @@ async fn run_check(r: &Runner, b: &Check) -> Result<serde_json::Value, String> {
         )
         .await
         .map_err(|e| e.to_string())?;
+    drop(admit);
     let started = std::time::Instant::now();
     r.docker
         .start_container(&name, None)
@@ -1293,6 +1318,8 @@ struct PreviewStart {
     commit: String,
     command: String,
     port: u16,
+    #[serde(default)]
+    share: share::Share,
 }
 
 impl PreviewStart {
@@ -1442,6 +1469,23 @@ async fn preview_list(r: &Runner) -> Result<Vec<PreviewStatus>, String> {
     Ok(out)
 }
 
+/// What Code holds now (share.rs), for the Server card.
+async fn usage(State(r): State<Shared>, h: HeaderMap) -> Response {
+    if !authorised(&r, &h) {
+        return deny(StatusCode::UNAUTHORIZED, "no");
+    }
+    match share::usage(&r).await {
+        Ok(u) => Json(json!({
+            "core_mb": u.core / 1_048_576, "committed_mb": u.committed / 1_048_576,
+            "actual_mb": u.actual / 1_048_576, "disk_mb": u.disk / 1_048_576,
+            "workspaces_running": u.workspaces_running,
+            "workspace_memory_mb": r.memory / 1_048_576,
+        }))
+        .into_response(),
+        Err(e) => deny(StatusCode::INTERNAL_SERVER_ERROR, &e),
+    }
+}
+
 async fn previews(State(r): State<Shared>, h: HeaderMap) -> Response {
     if !authorised(&r, &h) {
         return deny(StatusCode::UNAUTHORIZED, "no");
@@ -1471,6 +1515,7 @@ async fn preview_start(
 
 async fn start_preview(r: &Runner, b: &PreviewStart) -> Result<(), (StatusCode, String)> {
     let fail = |e: String| (StatusCode::INTERNAL_SERVER_ERROR, e);
+    let _admit = r.admit.lock().await;
     let others = preview_list(r)
         .await
         .map_err(fail)?
@@ -1485,6 +1530,17 @@ async fn start_preview(r: &Runner, b: &PreviewStart) -> Result<(), (StatusCode, 
                 r.max_previews
             ),
         ));
+    }
+    if b.share != share::Share::default() {
+        let u = share::usage(r).await.map_err(fail)?;
+        // A preview being started again replaces its own container: don't count it twice.
+        let own = preview_list(r)
+            .await
+            .map_err(fail)?
+            .iter()
+            .any(|p| p.running && p.key == b.key);
+        let need = if own { 0 } else { r.preview_memory };
+        share::fits(b.share, &u, need, "preview").map_err(|m| (StatusCode::CONFLICT, m))?;
     }
     let name = pv_container(&b.key);
     let _ = r
@@ -1829,6 +1885,8 @@ async fn main() {
             .parse::<i64>()
             .unwrap_or(1024)
             * 1_048_576,
+        admit: tokio::sync::Mutex::new(()),
+        disk_cache: tokio::sync::Mutex::new(None),
     });
     tokio::spawn(reaper(r.clone()));
     let app = Router::new()
@@ -1841,6 +1899,7 @@ async fn main() {
         .route("/workspaces/{id}/chat/{chat}/stop", post(chat_stop))
         .route("/checks", post(check))
         .route("/previews", get(previews))
+        .route("/usage", get(usage))
         .route("/previews/start", post(preview_start))
         .route("/previews/{key}/stop", post(preview_stop))
         .route("/previews/{key}/delete", post(preview_delete))

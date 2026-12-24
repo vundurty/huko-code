@@ -43,6 +43,18 @@ Code), `CODEX=1` (adds OpenAI's Codex to workspaces). If you change Code and run
 for others, set `SOURCE_URL` to where your version's source is: the About
 page links to it, as the licence asks.
 
+**Code's share of the server:** on a server that does other things too, the
+owner can let Code use only part of it (Workspaces → Server → Code's share,
+e.g. 8 GB of memory and 50 GB of disk on a 32 GB / 500 GB server). Memory
+is a firm limit: every workspace, preview and check has a hard memory limit
+of its own, and one only starts if Code's services plus everything open
+still fits the share (with a share, it decides how many workspaces fit, not
+`MAX_WORKSPACES`). Disk is counted (Code's Docker volumes and images, read
+once a minute): when it reaches the share, nothing new starts until
+something is deleted or the share is raised; what's already open keeps
+going, so it can go a little over. Backups still run (they count towards
+the share); Docker's build cache doesn't count.
+
 **Updating:** `./update.sh` (Code stays at the address it remembers). It backs up
 first and stops if that fails, takes the newest **signed release** only if
 it follows on from yours, runs the checks and starts it; if anything fails
