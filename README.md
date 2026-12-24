@@ -18,11 +18,18 @@ for more), and ports 80 and 443 open. Don't put it on a server that runs
 other things: Code runs your team's code in containers there.
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/vundurty/huko-code/main/install.sh | sudo bash -s -- code.example.com
+curl -fsSL https://raw.githubusercontent.com/vundurty/huko-code/main/install.sh | sudo bash -s -- example.com
 ```
 
-(Or with no name: it uses `<ip>.sslip.io`.) Point the name, and `ws.` and
-`preview.` in front of it, at the server first. [install.sh](install.sh)
+Code then lives at three names: `code.example.com` (the console),
+`ws.example.com` (workspaces) and `preview.example.com` (previews). Point all
+three at the server first (three DNS records, or one wildcard `*.example.com`).
+They're separate on purpose: workspaces and previews run your team's code,
+and a site of its own keeps that code away from the console's sign-in. All
+previews share the one preview address, so there's nothing to add per
+project. To keep your main domain's names free, give a subdomain instead:
+`dev.example.com` gives `code.dev.example.com` and so on. With no name it uses
+`<ip>.sslip.io`, which needs no DNS at all. [install.sh](install.sh)
 installs Docker and git, turns on automatic security updates, makes a `code`
 user, gets Code and runs `phase0/try.sh`: the safety checks, then Code with
 HTTPS. It prints a setup code: open Code, enter it, and you're the owner. Then, in the console:

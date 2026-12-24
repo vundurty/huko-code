@@ -1,15 +1,16 @@
 #!/usr/bin/env bash
 # Installs huko {c}ode on a fresh Ubuntu or Debian server, in one go:
 #
-#   curl -fsSL https://raw.githubusercontent.com/vundurty/huko-code/main/install.sh | sudo bash -s -- code.example.com
+#   curl -fsSL https://code.huko.in/install.sh | sudo bash -s -- example.com
 #
-# or, from a copy of this repository: sudo ./install.sh [code.example.com]
+# or, from a copy of this repository: sudo ./install.sh [example.com]
 #
 # It installs Docker (from Docker's own packages) and git, turns on automatic
 # security updates, makes a `code` user to run Code, gets the newest signed
 # release of Code into /home/code/huko-code and runs phase0/try.sh, which runs the safety checks
-# and starts Code with HTTPS. With no name it uses <ip>.sslip.io. With a
-# name, point it and ws.<name> and preview.<name> at this server first.
+# and starts Code with HTTPS. Code lives at code.<name>, ws.<name> (workspaces)
+# and preview.<name> (previews): point all three at this server first. With no
+# name it uses <ip>.sslip.io, which needs no DNS.
 #
 # Use a server of its own for Code: it runs your team's code in containers.
 set -euo pipefail
@@ -17,6 +18,11 @@ set -euo pipefail
 DOMAIN=${1:-}
 REPO=${HUKO_REPO:-https://github.com/vundurty/huko-code}
 [[ -z "$DOMAIN" || "$DOMAIN" =~ ^[a-z0-9.-]+$ ]] || { echo "'$DOMAIN' isn't a host name." >&2; exit 1; }
+if [[ "$DOMAIN" == code.* ]]; then
+  echo "Give the name without code. in front: with $DOMAIN, Code would be at code.$DOMAIN." >&2
+  echo "For code.${DOMAIN#code.}, run it with ${DOMAIN#code.}." >&2
+  exit 1
+fi
 [[ $(id -u) == 0 ]] || { echo "Run it as root (sudo)." >&2; exit 1; }
 . /etc/os-release
 [[ "$ID" == ubuntu || "$ID" == debian ]] || { echo "This installs on Ubuntu or Debian; this is $PRETTY_NAME." >&2; exit 1; }
